@@ -39,6 +39,7 @@ private def outputs (label : String) : Display.View → List String
   | .list (children := children) .. => outputsAll label children
   | .table (rows := rows) (footer := footer) .. => outputsRows label rows ++ outputs label footer
   | .keyed _ body => outputs label body
+  | .combobox (note := note) .. => outputsAll label note
   | .control _ => []
   | .marker _ => []
   | .hidden => []

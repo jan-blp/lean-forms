@@ -65,11 +65,6 @@ inductive OptionAvailability where
 def OptionAvailability.always {α : Type} (_option : α) : OptionAvailability :=
   .enabled
 
-inductive LookupSelectionError where
-  | unlisted (key : LookupKey)
-  | disabled (key : LookupKey) (reason : String)
-  deriving DecidableEq, Repr
-
 /-- `more` when the server left some matches out. -/
 structure LookupResults (Key Details : Type) [ToJson Key] where
   found : List (LookupCandidate Key Details)
@@ -129,19 +124,6 @@ def LookupResults.select
       more := decide (limit < filtered.length)
       keys_nodup := List.Nodup.sublist ((List.take_sublist _ _).map _) distinct }
   else .error .duplicateKeys
-
-def LookupResults.choose
-  {Key Details : Type}
-  [ToJson Key]
-  (results : LookupResults Key Details)
-  (availability : LookupCandidate Key Details → OptionAvailability)
-  (key : LookupKey)
-  : Except LookupSelectionError (Reference Key) :=
-  match results.found.find? (fun candidate => decide (candidate.wireKey = key)) with
-  | none => .error (.unlisted key)
-  | some candidate => match availability candidate with
-    | .enabled => .ok candidate.reference
-    | .disabled reason => .error (.disabled key reason)
 
 instance
   {Key Details : Type}

@@ -31,7 +31,6 @@ private def evidence (control : Display.Control) : Display.Evidence :=
   match control.input with
   | .field _ evidence => evidence
   | .choice .. => .unsupported
-  | .lookup .. => .unsupported
   | .action => .unsupported
   | .hostWidget .. => .unsupported
 
@@ -89,7 +88,6 @@ def run : IO Unit := do
     | .ok (.text _)
     | .ok (.boolean _)
     | .ok (.texts _)
-    | .ok (.lookup _)
     | .ok (.hostWidget _)
     | .error _ => false)
 

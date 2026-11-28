@@ -19,7 +19,8 @@ private def check (name : String) (ok : Bool) : IO Unit := do
 example : True := by
   fail_if_success have bad : Presentation [] [] Nat := .arrange (.const (.place .here))
   fail_if_success
-    have bad : Presentation [0] [⟨.readOnly, Unit⟩] Nat := .arrange (.const (.place (.there .here)))
+    have bad : Presentation [.holes 0] [⟨.readOnly, Unit⟩] Nat :=
+      .arrange (.const (.place (.there .here)))
   trivial
 
 -- A nested presentation cannot place components owned by an enclosing one.
@@ -72,6 +73,7 @@ private def texts (label : String) : Display.View → List String
   | .list (children := children) .. => textsAll label children
   | .table (rows := rows) (footer := footer) .. => textsRows label rows ++ texts label footer
   | .keyed _ body => texts label body
+  | .combobox (note := note) .. => textsAll label note
   | .control _ => []
   | .marker _ => []
   | .hidden => []
@@ -91,6 +93,7 @@ private partial def order : Display.View → List String
   | .stack (children := children) .. => children.flatMap order
   | .list (children := children) .. => children.flatMap order
   | .keyed _ body => order body
+  | .combobox (note := note) .. => note.flatMap order
   | .control _ => []
   | .marker _ => []
   | .hidden => []
@@ -139,7 +142,7 @@ def run : IO Unit := do
     edited.locals
   check "PresentationUnplacedOwnersStillProduceFreshOutputs"
     (refreshed.output == "Fresh" && texts "Selected descriptions" refreshed.view == ["Fresh"])
-  let duplicate : Layout [0, 0] :=
+  let duplicate : Layout [.holes 0, .holes 0] :=
     .group none .plain [.place (.there .here), .place (.there .here), .place .here]
   let duplicated := (tableSummary duplicate).evaluate edited.value Env.nil {} edited.locals
   check "PresentationDuplicatePlacementKeepsOneEditableControl"

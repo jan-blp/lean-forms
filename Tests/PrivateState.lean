@@ -27,6 +27,7 @@ private def computed (label : String) : Display.View → List String
   | .list (children := children) .. => computedAll label children
   | .table (footer := footer) .. => computed label footer
   | .keyed _ body => computed label body
+  | .combobox (note := note) .. => computedAll label note
   | .control _ => []
   | .marker _ => []
   | .hidden => []
@@ -48,14 +49,12 @@ private def apply
 private def chosen : Display.Editor → Option String
   | .choice shown .. => some shown
   | .field ..
-  | .lookup ..
   | .action
   | .hostWidget .. => none
 
 private def choiceOptions : Display.Editor → List Display.SelectableOption
   | .choice (options := options) .. => options
   | .field ..
-  | .lookup ..
   | .action
   | .hostWidget .. => []
 

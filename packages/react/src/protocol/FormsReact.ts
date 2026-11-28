@@ -1,5 +1,5 @@
 // Generated from Lean. Run npm --prefix web run generate.
-export type Component = { "textField": TextField } | { "checkbox": Checkbox } | { "choice": Choice } | { "choices": Choices } | { "lookup": Lookup } | { "output": Output } | { "button": Button } | { "tabBar": Choice } | { "hostWidget": HostWidget } | { "group": Group } | { "table": Table } | { "page": Page } | { "statusMarker": Checks };
+export type Component = { "textField": TextField } | { "checkbox": Checkbox } | { "choice": Choice } | { "choices": Choices } | { "combobox": Combobox } | { "output": Output } | { "button": Button } | { "tabBar": Choice } | { "hostWidget": HostWidget } | { "group": Group } | { "table": Table } | { "page": Page } | { "statusMarker": Checks };
 export type TextField = { "name": string; "label": string; "kind": TextKind; "value": string; "commit": Commit; "disabled": boolean; "errors": string[]; "evidence": Evidence; "onCommit": Action };
 export type TextKind = "plain" | "natural" | "integer" | "decimal" | "date" | "uuid";
 export type Commit = "onLeave" | "whileTyping";
@@ -10,9 +10,7 @@ export type Choice = { "name": string; "label": string; "value": string; "option
 export type SelectableOption = { "value": string; "label": string; "disabledReason": string | null };
 export type Choices = { "name": string; "label": string; "values": string[]; "options": ChoiceOption[]; "disabled": boolean; "errors": string[]; "evidence": Evidence; "onChange": Action };
 export type ChoiceOption = { "value": string; "label": string };
-export type Lookup = { "name": string; "label": string; "picked": ChoiceOption | null; "search": Search | null; "disabled": boolean; "errors": string[]; "onChange": Action };
-export type Search = { "text": string; "results": SearchResults };
-export type SearchResults = "loading" | { "failed": { "message": string } } | { "found": { "options": SelectableOption[]; "more": boolean } };
+export type Combobox = { "search": TextField; "choice": Choice; "picked": string | null; "note": Component[] };
 export type Output = { "label": string; "value": string };
 export type Button = { "label": string; "variant": ButtonVariant; "disabled": boolean; "onClick": Action };
 export type ButtonVariant = "primary" | "secondary";
@@ -25,4 +23,3 @@ export type Page = { "title": string; "busy": boolean; "body": Component[]; "too
 export type Notice = { "info": { "message": string } } | { "error": { "message": string } };
 export type Checks = { "tone": Tone; "unresolved": string[]; "outdated": string[]; "resolved": string[]; "approved": string[]; "info": string[]; "outdatedInfo": string[] };
 export type Tone = "attention" | "outdated" | "resolved" | "info";
-export type LookupInput = { "search": { "text": string } } | "close" | { "choose": { "key": string } } | "clear";

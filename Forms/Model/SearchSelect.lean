@@ -56,22 +56,11 @@ def SearchChoices.of
   {Key Details : Type}
   [ToJson Key]
   (results : LookupResults Key Details)
-  (chosen : Option (Reference Key))
-  : SearchChoices Key :=
-  let listed : SearchChoices Key := {
-    references := results.found.map (·.reference)
-    keys_nodup := by
-      rw [List.map_map]
-      exact results.keys_nodup }
-  match chosen with
-  | none => listed
-  | some reference =>
-    let keys := listed.references.map Reference.wireKey
-    have : Decidable (reference.wireKey ∈ keys) :=
-      decidable_of_iff (keys.any (fun key => decide (key = reference.wireKey)) = true) (by simp)
-    if shown : reference.wireKey ∈ keys then listed
-    else { references := reference :: listed.references
-           keys_nodup := List.nodup_cons.mpr ⟨shown, listed.keys_nodup⟩ }
+  : SearchChoices Key where
+  references := results.found.map (·.reference)
+  keys_nodup := by
+    rw [List.map_map]
+    exact results.keys_nodup
 
 def SearchChoices.label
   {Key : Type}
@@ -119,6 +108,27 @@ def SearchChoices.availability
   | some candidate => available candidate
   | none => .enabled
 
+def SearchChoices.found
+  {Key Details : Type}
+  [ToJson Key]
+  : Status (LookupResults Key Details) → LookupResults Key Details
+  | .ready results => results
+  | .loading
+  | .failed _ => .empty
+
+def SearchChoices.note
+  {Key Details : Type}
+  [ToJson Key]
+  (label : String)
+  : Status (LookupResults Key Details) → Option String
+  | .loading => some "Searching…"
+  | .failed message => some s!"Could not search: {message}"
+  | .ready results =>
+    if results.more then some "Keep typing to narrow the list."
+    else if results.found.isEmpty then some s!"No matches. Choose a listed {label.toLower}."
+    else none
+
+/-- Searches as the user types and chooses among the matches, drawn as one combobox. -/
 def Component.searchSelect
   {Γ : Context}
   {α Key Details : Type}
@@ -127,28 +137,53 @@ def Component.searchSelect
   [DecidableEq Details]
   (path : Path α (Option (Reference Key)))
   (label : Computation Γ α String)
-  (searchLabel : Computation Γ α String)
   (search : Computation Γ α ((searchText : String) → Source (LookupResults Key Details)))
   (availability : Computation Γ α (LookupCandidate Key Details → OptionAvailability))
   : Component Γ α :=
-  let label := label.rename Renaming.shift
-  let choice (results : LookupResults Key Details) : Component (⟨.writable, String⟩ :: Γ) α :=
-    .selectWithAvailability path label
-      { inputs := inputs[path], run := fun chosen => (SearchChoices.of results chosen).options }
-      (Option.map Reference.wireKey)
-      (SearchChoices.availability results <$> availability.rename Renaming.shift)
-  .bind "" <|
-    .sequence (.stateField .here (searchLabel.rename Renaming.shift) (.whileTyping .text)) <|
-      .sequence
-        (.load (search.rename Renaming.shift <*> { inputs := inputs[.ui .here], run := id }) fun
-          | .ready results =>
-            if results.more then
-              .sequence (choice results) (.computed "" "Keep typing to narrow the list.")
-            else choice results
-          | .loading => .sequence (.computed "" "Loading…") (choice .empty)
-          | .failed message =>
-            .sequence (.computed "" s!"Could not load: {message}") (choice .empty))
-        (.visibleWhen { inputs := inputs[path], run := Option.isSome }
-          (.button "Clear" (Action.write path (.const none))))
+  let searched : Renaming Γ (⟨.readOnly, Status (LookupResults Key Details)⟩ ::
+      ⟨.writable, String⟩ :: Γ) := fun ref => .there (.there ref)
+  let status : Computation (⟨.readOnly, Status (LookupResults Key Details)⟩ ::
+      ⟨.writable, String⟩ :: Γ) α (Status (LookupResults Key Details)) :=
+    { inputs := inputs[.ui .here], run := id }
+  .present <|
+    .bind "" <|
+      .own (Component.loadStatus
+          (search.rename Renaming.shift <*> { inputs := inputs[.ui .here], run := id })) <|
+        .ownText (.var (.there .here)) (label.rename searched) (.whileTyping (.formatted .plain)) <|
+          .ownChoice (.path path) (label.rename searched)
+            { inputs := inputs[.ui .here]
+              run := fun status => (SearchChoices.of (SearchChoices.found status)).options }
+            (Option.map Reference.wireKey)
+            ((fun available status =>
+                SearchChoices.availability (SearchChoices.found status) available)
+              <$> availability.rename searched <*> status) <|
+            .own (Component.computed (.const "")
+                ((fun label status => (SearchChoices.note label status).getD "")
+                  <$> label.rename searched <*> status)) <|
+              .own (Component.visibleWhen { inputs := inputs[path], run := Option.isSome }
+                  (.button "Clear" (Action.write path (.const none)))) <|
+                .arrange
+                  ((fun label status chosen => .group none .plain [
+                      .combobox (.there (.there (.there .here))) (.there (.there .here))
+                        (chosen.map (·.displayText))
+                        ((SearchChoices.note label status).toList.map fun _ =>
+                          .place (.there .here)),
+                      .place .here])
+                    <$> label.rename (fun ref => .there (.there (searched ref)))
+                    <*> status.rename (fun ref => .there (.there ref))
+                    <*> { inputs := inputs[path], run := id })
+
+abbrev Component.lookup
+  {Γ : Context}
+  {α Key Details : Type}
+  [ToJson Key]
+  [DecidableEq Key]
+  [DecidableEq Details]
+  (path : Path α (Option (Reference Key)))
+  (label : Computation Γ α String)
+  (search : Computation Γ α ((searchText : String) → Source (LookupResults Key Details)))
+  (availability : Computation Γ α (LookupCandidate Key Details → OptionAvailability))
+  : Component Γ α :=
+  .searchSelect path label search availability
 
 end Forms.Model

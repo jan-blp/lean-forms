@@ -38,17 +38,6 @@ inductive Evidence where
   | linked (evidence : Model.Evidence) (stale : Bool)
   deriving DecidableEq
 
-inductive SearchResults where
-  | loading
-  | failed (message : String)
-  | found (options : List SelectableOption) (more : Bool)
-  deriving DecidableEq
-
-structure Search where
-  text : String
-  results : SearchResults
-  deriving DecidableEq
-
 inductive Commit where
   | onLeave
   | whileTyping
@@ -66,7 +55,6 @@ inductive Editor where
   | field (value : Value) (evidence : Evidence)
   /-- `selected` is the active option's `value`, or empty when no option matches. -/
   | choice (selected : String) (options : List SelectableOption) (hint : Model.ChoiceHint)
-  | lookup (picked : Option ChoiceOption) (search : Option Search)
   /-- A button; its argument is ignored. -/
   | action
   | hostWidget (contract : String) (input : Lean.Json)
@@ -75,7 +63,6 @@ inductive Editor where
 def Editor.disabledChoice : Editor → Option String
   | .choice selected options _ => (options.find? (·.value == selected)).bind (·.disabledReason)
   | .field ..
-  | .lookup ..
   | .action
   | .hostWidget .. => none
 
@@ -84,18 +71,44 @@ def Editor.retiresRejection (before now : Editor) : Bool :=
   | .hostWidget .. => before != now
   | .field ..
   | .choice ..
-  | .lookup ..
   | .action => false
 
-structure Control where
+structure ControlOf (Input : Type) where
   key : ControlKey
   target : Target
   label : String
   disabled : Bool
   location : ErasedLocation
-  input : Editor
+  input : Input
   messages : List Model.Message
   deriving BEq
+
+abbrev Control := ControlOf Editor
+
+structure TextInput where
+  kind : Model.TextKind
+  value : String
+  commit : Commit
+  deriving DecidableEq
+
+structure ChoiceInput where
+  /-- The active option's `value`, or empty when no option matches. -/
+  selected : String
+  options : List SelectableOption
+  deriving DecidableEq
+
+def TextInput.editor (input : TextInput) : Editor :=
+  .field (.text input.kind input.value input.commit) .unsupported
+
+def ChoiceInput.editor (input : ChoiceInput) : Editor :=
+  .choice input.selected input.options .plain
+
+def ControlOf.erase
+  {Input : Type}
+  (editor : Input → Editor)
+  (control : ControlOf Input)
+  : Control :=
+  { control with input := editor control.input }
 
 def Control.errors (control : Control) : List String :=
   Model.Message.errors control.messages
@@ -113,6 +126,11 @@ inductive View where
       (footer : View) (messages : List Model.Message)
   /-- A list row, kept apart from its siblings by its item id. -/
   | keyed (key : Model.Uuid) (body : View)
+  /-- A search box and the choice it narrows, drawn as one control. -/
+  | combobox (search : ControlOf TextInput)
+      (choice : ControlOf ChoiceInput)
+      (picked : Option String)
+      (note : List View)
 
 structure TableRow where
   key : Model.Uuid
@@ -135,6 +153,8 @@ def View.controls : View → List Control
   | .list (children := children) .. => View.controlsAll children
   | .table (rows := rows) (footer := footer) .. => View.controlsRows rows ++ footer.controls
   | .keyed _ body => body.controls
+  | .combobox search choice _ note =>
+    search.erase TextInput.editor :: choice.erase ChoiceInput.editor :: View.controlsAll note
   | .hidden => []
   | .computed .. => []
   | .marker _ => []
@@ -174,6 +194,12 @@ def View.dedupeFrom (seen : List ControlKey) : View → DedupeResult View
   | .keyed key body =>
     let result := body.dedupeFrom seen
     { deduped := .keyed key result.deduped, seen := result.seen }
+  | .combobox search choice picked note =>
+    if search.key ∈ seen ∨ choice.key ∈ seen ∨ search.key = choice.key then
+      { deduped := .computed choice.label duplicateNote, seen }
+    else
+      let result := View.dedupeAll (choice.key :: search.key :: seen) note
+      { deduped := .combobox search choice picked result.deduped, seen := result.seen }
   | .hidden => { deduped := .hidden, seen }
   | .computed label text => { deduped := .computed label text, seen }
   | .marker reports => { deduped := .marker reports, seen }
@@ -206,6 +232,7 @@ def View.title (view : View) : String :=
     | .computed label .. => label
     | .marker _ => ""
     | .keyed _ body => labelOf body
+    | .combobox (choice := choice) .. => choice.label
     | .hidden => ""
   let title := labelOf view
   if title.isEmpty then "Form" else title
@@ -216,7 +243,6 @@ def Control.editable (control : Control) : Bool :=
     | .field (.checkbox _) _ => true
     | .field (.choices ..) _ => true
     | .choice .. => true
-    | .lookup .. => true
     | .action => false
     | .hostWidget .. => true
 
@@ -227,7 +253,6 @@ def Control.acceptsDrafts (control : Control) : Bool :=
     | .field (.checkbox _) _ => false
     | .field (.choices ..) _ => false
     | .choice .. => false
-    | .lookup .. => false
     | .action => false
     | .hostWidget .. => true
 

@@ -15,13 +15,11 @@ theorem SearchChoices.options_keys
   simp only [options]
   split <;> simp [Function.comp_def]
 
-theorem SearchChoices.chosen_listed
+theorem SearchChoices.of_keys
   {Key Details : Type}
   [ToJson Key]
   (results : LookupResults Key Details)
-  (reference : Reference Key)
-  : some reference.wireKey
-      ∈ (SearchChoices.of results (some reference)).options.options.map SelectOption.key := by
+  : (SearchChoices.of results).options.options.map SelectOption.key
+      = results.found.map (some ∘ LookupCandidate.wireKey) := by
   rw [options_keys]
-  simp only [SearchChoices.of]
-  split <;> simp_all
+  simp [SearchChoices.of, Function.comp_def, LookupCandidate.wireKey]

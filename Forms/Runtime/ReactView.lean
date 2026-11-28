@@ -102,27 +102,42 @@ def Display.Evidence.toReact : Evidence → FormsReact.Evidence
   | .missing => .missing
   | .linked evidence stale => .linked evidence.page evidence.cellIds stale
 
-def Display.SearchResults.toReact : SearchResults → FormsReact.SearchResults
-  | .loading => .loading
-  | .failed message => .failed message
-  | .found options more =>
-    .found (options.map fun option => {
-      value := option.value, label := option.label, disabledReason := option.disabledReason }) more
+def Display.ControlOf.textProps
+  (pending : Bool)
+  (c : ControlOf TextInput)
+  : FormsReact.TextField :=
+  let name := ControlKeyProtocol.toString c.key
+  { name
+    label := c.label
+    kind := c.input.kind.toReact
+    value := c.input.value
+    commit := c.input.commit.toReact
+    disabled := pending || c.disabled
+    errors := Model.Message.errors c.messages
+    evidence := .unsupported
+    onCommit := .apply name }
+
+def Display.ControlOf.choiceProps
+  (pending : Bool)
+  (c : ControlOf ChoiceInput)
+  : FormsReact.Choice :=
+  let name := ControlKeyProtocol.toString c.key
+  { name
+    label := c.label
+    value := c.input.selected
+    options := c.input.options.map fun option => {
+      value := option.value, label := option.label, disabledReason := option.disabledReason }
+    disabled := pending || c.disabled
+    errors := Model.Message.errors c.messages
+    onChange := .apply name }
 
 def Display.Control.toReact (pending : Bool) (c : Control) : FormsReact.Component :=
   let name := ControlKeyProtocol.toString c.key
   let disabled := pending || c.disabled
   match c.input with
-  | .field (.text kind value commit) evidence => .textField {
-      name
-      label := c.label
-      kind := kind.toReact
-      value
-      commit := commit.toReact
-      disabled
-      errors := Model.Message.errors c.messages
-      evidence := evidence.toReact
-      onCommit := .apply name }
+  | .field (.text kind value commit) evidence =>
+    let text : ControlOf TextInput := { c with input := { kind, value, commit } }
+    .textField { text.textProps pending with evidence := evidence.toReact }
   | .field (.checkbox checked) evidence => .checkbox {
       name
       label := c.label
@@ -131,16 +146,9 @@ def Display.Control.toReact (pending : Bool) (c : Control) : FormsReact.Componen
       errors := Model.Message.errors c.messages
       evidence := evidence.toReact
       onChange := .apply name }
-  | .choice value options hint =>
-    let choice : FormsReact.Choice := {
-      name
-      label := c.label
-      value
-      options := options.map fun option => {
-        value := option.value, label := option.label, disabledReason := option.disabledReason }
-      disabled
-      errors := Model.Message.errors c.messages
-      onChange := .apply name }
+  | .choice selected options hint =>
+    let input : ControlOf ChoiceInput := { c with input := { selected, options } }
+    let choice := input.choiceProps pending
     match hint with
     | .plain => .choice choice
     | .tabs => .tabBar choice
@@ -152,14 +160,6 @@ def Display.Control.toReact (pending : Bool) (c : Control) : FormsReact.Componen
       disabled
       errors := Model.Message.errors c.messages
       evidence := evidence.toReact
-      onChange := .apply name }
-  | .lookup picked search => .lookup {
-      name
-      label := c.label
-      picked := picked.map fun option => { value := option.value, label := option.label }
-      search := search.map fun { text, results } => { text, results := results.toReact }
-      disabled
-      errors := Model.Message.errors c.messages
       onChange := .apply name }
   | .action => .button { label := c.label, variant := .secondary, disabled, onClick := .press name }
   | .hostWidget contract input => .hostWidget {
@@ -202,7 +202,7 @@ def Display.View.toReact (pending : Bool) : View → Option FormsReact.Component
     | .checkbox _
     | .choice _
     | .choices _
-    | .lookup _
+    | .combobox _
     | .output _
     | .button _
     | .tabBar _
@@ -210,6 +210,11 @@ def Display.View.toReact (pending : Bool) : View → Option FormsReact.Component
     | .table _
     | .page _
     | .statusMarker _ => plainGroup (some key.value) [component]
+  | .combobox search choice picked note => some (.combobox {
+      search := search.textProps pending
+      choice := choice.choiceProps pending
+      picked
+      note := note.filterMap (·.toReact pending) })
   | .computed label value => some (.output { label, value })
   | .marker reports => (FormsReact.Checks.of reports).map .statusMarker
   | .table label headers rows footer messages => some (.table {

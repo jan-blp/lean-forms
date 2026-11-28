@@ -131,35 +131,6 @@ structure Choices where
   onChange : Action
   deriving ToJson, FromJson, BEq, Repr
 
-inductive SearchResults where
-  | loading
-  | failed (message : String)
-  | found (options : List SelectableOption) (more : Bool)
-  deriving ToJson, FromJson, BEq, Repr
-
-structure Search where
-  text : String
-  results : SearchResults
-  deriving ToJson, FromJson, BEq, Repr
-
-inductive LookupInput where
-  | search (text : String)
-  | close
-  | choose (key : String)
-  | clear
-  deriving ToJson, FromJson, BEq, Repr
-
-/-- `onChange` receives `{ "lookup": command }` with a `LookupInput` command. -/
-structure Lookup where
-  name : String
-  label : String
-  picked : Option ChoiceOption
-  search : Option Search
-  disabled : Bool
-  errors : List String
-  onChange : Action
-  deriving ToJson, FromJson, BEq, Repr
-
 structure Output where
   label : String
   value : String
@@ -190,6 +161,14 @@ inductive GroupHint where
   deriving ToJson, FromJson, BEq, Repr
 
 mutual
+/-- A search box and the choice it narrows, drawn as one control; `picked` is shown while it is
+closed and `note` under the matches. React keeps what is typed until `search` commits it. -/
+structure Combobox where
+  search : TextField
+  choice : Choice
+  picked : Option String
+  note : List Component
+
 /-- Children grouped under an optional legend; `errors` are about the group as a whole. -/
 structure Group where
   label : Option String
@@ -225,7 +204,7 @@ inductive Component where
   | checkbox : Checkbox → Component
   | choice : Choice → Component
   | choices : Choices → Component
-  | lookup : Lookup → Component
+  | combobox : Combobox → Component
   | output : Output → Component
   | button : Button → Component
   /-- A choice drawn as tabs. -/
@@ -237,7 +216,7 @@ inductive Component where
   | statusMarker : Checks → Component
 end
 
-deriving instance ToJson, FromJson, BEq for Group, TableRow, Table, Page, Component
+deriving instance ToJson, FromJson, BEq for Combobox, Group, TableRow, Table, Page, Component
 
 mutual
 /-- Names of the enabled fields that commit typed text, whose drafts React keeps. -/
@@ -246,7 +225,7 @@ def Component.draftFields : Component → List String
   | .checkbox _ => []
   | .choice _ => []
   | .choices _ => []
-  | .lookup _ => []
+  | .combobox { note, .. } => draftFieldsOf note
   | .output _ => []
   | .button _ => []
   | .tabBar _ => []
@@ -275,7 +254,7 @@ def Component.pickFields : Component → List String
   | .checkbox { name, disabled, evidence, .. } => pickField name disabled evidence
   | .choices { name, disabled, evidence, .. } => pickField name disabled evidence
   | .choice _ => []
-  | .lookup _ => []
+  | .combobox { note, .. } => pickFieldsOf note
   | .output _ => []
   | .button _ => []
   | .tabBar _ => []
@@ -301,11 +280,11 @@ def Component.hostWidgets : Component → List String
   | .checkbox _
   | .choice _
   | .choices _
-  | .lookup _
   | .output _
   | .button _
   | .tabBar _
   | .statusMarker _ => []
+  | .combobox { note, .. } => hostWidgetsOf note
   | .group { children, .. } => hostWidgetsOf children
   | .table { rows, footer, .. } => hostWidgetsOfRows rows ++ footer.hostWidgets
   | .page { body, toolbar, .. } => hostWidgetsOf body ++ hostWidgetsOf toolbar

@@ -3,6 +3,7 @@ module
 public import Forms.ExampleForms.Registry
 public import Tests.FreshId
 public import Tests.Fetch
+public import Tests.Combobox
 public meta import Forms.Model.Lookup.Theorems
 
 public section
@@ -26,9 +27,6 @@ private def control (state : State) (label : String) : IO Display.Control := do
     | throw (IO.userError s!"FAIL no control {label}")
   return control
 
-private def apply (state : State) (label : String) (argument : Input) : IO State := do
-  execute state (.apply (← control state label).key (some argument))
-
 private def fetches (state : State) : List HttpRequest :=
   state.outbox.filterMap fun
     | .fetch fetch => some fetch.request
@@ -41,42 +39,21 @@ private def settle (state : State) : IO State :=
     execute state (.loaded (← pendingFetch state request)
       ((Delivery.serve request).elim (.error "Not found.") .ok))
 
-private def search? (state : State) (label : String) : IO (Option Display.Search) := do
-  match (← control state label).input with
-  | .lookup _ search => return search
-  | .field ..
-  | .choice ..
-  | .action
-  | .hostWidget .. => throw (IO.userError s!"FAIL {label} is no lookup")
+private def combobox (state : State) (label : String) : IO Combobox.Found :=
+  Combobox.find (snapshot state).view label
 
-private def picked? (state : State) (label : String) : IO (Option Display.ChoiceOption) := do
-  match (← control state label).input with
-  | .lookup picked _ => return picked
-  | .field ..
-  | .choice ..
-  | .action
-  | .hostWidget .. => throw (IO.userError s!"FAIL {label} is no lookup")
+private def type (state : State) (label : String) (text : String) : IO State := do
+  execute state (.apply (← combobox state label).search.key (some (.text text)))
 
-private def lookupOf (json : Json) : Option LookupInput :=
-  match InputProtocol.fromJson json with
-  | .ok (.lookup input) => some input
-  | .ok (.text _)
-  | .ok (.boolean _)
-  | .ok (.texts _)
-  | .ok (.pick _)
-  | .ok (.hostWidget _)
-  | .error _ => none
-
-private def command (input : FormsReact.LookupInput) : Json :=
-  Json.mkObj [("lookup", toJson input)]
-
-private def results? (state : State) (label : String) : IO (Option Display.SearchResults) :=
-  return (← search? state label).map (·.results)
-
-private def labels : Display.SearchResults → List String
-  | .found options _ => options.map (·.label)
-  | .loading
-  | .failed _ => []
+private def choose
+  {Key : Type}
+  [ToJson Key]
+  (state : State)
+  (label : String)
+  (reference : Reference Key)
+  : IO State := do
+  let choice := (← combobox state label).choice
+  execute state (.apply choice.key (some (.text (Combobox.wire reference))))
 
 private def countries (text : String) : HttpRequest := Api.request DeliveryEndpoint.countries text
 
@@ -110,90 +87,74 @@ def run : IO Unit := do
   let definition := FormDefinition.ofModel Delivery Delivery.form Delivery.initial
   let (opened, _) ← IO.ofExcept (definition.openState (toJson Delivery.initial) supply)
   let opened : State := opened
-  check "LookupClosedFetchesNothing" (fetches opened == [countries ""])
+  check "LookupOpeningFetchesEmptySearch" (fetches opened == [countries ""])
   let opened ← settle opened
-  check "LookupDependentDisabled" (← control opened "City").disabled
-  let searching ← apply opened "Country" (.lookup (.search "an"))
+  check "LookupDependentDisabled" (← combobox opened "City").choice.disabled
+  let searching ← type opened "Country" "an"
   check "LookupSearchFetches" (fetches searching == [countries "an"])
-  check "LookupLoadingShown" ((← search? searching "Country") == some ⟨"an", .loading⟩)
+  let loading ← combobox searching "Country"
+  check "LookupLoadingShown" (loading.options.isEmpty && loading.notes == ["Searching…"])
   let found ← settle searching
-  let some results := (← search? found "Country") | throw (IO.userError "FAIL search closed")
-  check "LookupMatchesShown" (labels results.results == ["Germany", "France", "Netherlands", "Switzerland"])
-  let all ← settle (← apply found "Country" (.lookup (.search "")))
-  let allResults ← results? all "Country"
-  check "LookupMoreShown" (match allResults with
-    | some (.found options more) => options.length == 5 && more
-    | some .loading
-    | some (.failed _)
-    | none => false)
-  let unlisted ← apply found "Country" (.lookup (.choose (Reference.wireKey (⟨.italy, "Italy"⟩ : Reference Country))))
+  check "LookupMatchesShown"
+    ((← combobox found "Country").options == ["Germany", "France", "Netherlands", "Switzerland"])
+  let all ← type found "Country" ""
+  let allShown ← combobox all "Country"
+  check "LookupMoreShown"
+    ((fetches all).isEmpty && allShown.options.length == 5 &&
+      allShown.notes == ["Keep typing to narrow the list."])
+  let italy : Reference Country := ⟨.italy, "Italy"⟩
+  let unlisted ← choose found "Country" italy
   check "LookupUnlistedRejected"
     ((snapshot unlisted).ui.rejection ==
-      some (toString (InvocationError.unlistedMatch { value := "\"italy\"" })))
-  let chosen ← apply found "Country" (.lookup (.choose germany.wireKey))
-  check "LookupChooseStores" (chosen.value.country == some germany)
-  check "LookupChooseCloses" ((← search? chosen "Country").isNone && (fetches chosen).isEmpty)
-  let other ← settle (← apply chosen "Country" (.lookup (.search "cat")))
-  check "LookupPickedShownWhileSearching"
-    ((← picked? other "Country") == some { value := germany.wireKey.value, label := "Germany" } &&
-      ((← search? other "Country").map (labels ·.results)) == some ["Catalonia"])
-  let again ← apply other "Country" (.lookup (.search "an"))
+      some (toString (InvocationError.unavailableBranch (Combobox.wire italy))))
+  let chosen ← choose found "Country" germany
+  check "LookupChooseStores"
+    (chosen.value.country == some germany &&
+      (← combobox chosen "Country").choice.input.selected == Combobox.wire germany)
+  let reset ← type chosen "Country" ""
+  check "LookupResetSearchKeepsChoice" (reset.value.country == some germany)
+  let other ← settle (← type chosen "Country" "cat")
+  let otherShown ← combobox other "Country"
+  check "LookupChosenShownWhileSearching"
+    (other.value.country == some germany && otherShown.picked == some "Germany" &&
+      otherShown.options == ["Catalonia"])
+  let again ← type other "Country" "an"
   check "LookupRevisitIsCached" ((fetches again).isEmpty &&
-    ((← search? again "Country").map (labels ·.results)) == some ["Germany", "France", "Netherlands", "Switzerland"])
-  let cities ← apply chosen "City" (.lookup (.search ""))
+    (← combobox again "Country").options == ["Germany", "France", "Netherlands", "Switzerland"])
   check "LookupDependencyInRequest"
-    (fetches cities == [Api.request DeliveryEndpoint.cities ({ country := .germany, text := "" } : CitySearch)])
-  let cities ← settle cities
+    (fetches chosen ==
+      [Api.request DeliveryEndpoint.cities ({ country := .germany, text := "" } : CitySearch)])
+  let cities ← settle chosen
   check "LookupDependentMatches"
-    (((← search? cities "City").map (labels ·.results)) == some ["Berlin", "Hamburg", "Munich"])
+    ((← combobox cities "City").options == ["Berlin", "Hamburg", "Munich"])
   let berlin : Reference String := { id := "BER", displayText := "Berlin" }
-  let pickedCity ← apply cities "City" (.lookup (.choose berlin.wireKey))
-  let searchingCountry ← apply pickedCity "Country" (.lookup (.search "an"))
+  let pickedCity ← choose cities "City" berlin
+  let searchingCountry ← type pickedCity "Country" "an"
   check "LookupSearchPreservesDependentValue" (searchingCountry.value.city == some berlin)
-  let sameCountry ← apply searchingCountry "Country" (.lookup (.choose germany.wireKey))
+  let sameCountry ← choose searchingCountry "Country" germany
   check "LookupSameCountryPreservesCity" (sameCountry.value.city == some berlin)
-  let cataloniaResults ← settle (← apply pickedCity "Country" (.lookup (.search "cat")))
+  let cataloniaResults ← settle (← type pickedCity "Country" "cat")
   let catalonia : Reference Country := { id := .catalonia, displayText := "Catalonia" }
-  let changedCountry ← apply cataloniaResults "Country" (.lookup (.choose catalonia.wireKey))
+  let changedCountry ← choose cataloniaResults "Country" catalonia
   check "LookupCountryChangeClearsCity"
     (changedCountry.value.country == some catalonia && changedCountry.value.city.isNone)
-  let clearedCountry ← apply pickedCity "Country" (.lookup .clear)
+  let clearedCountry ← execute pickedCity (.apply (← control pickedCity "Clear").key none)
   check "LookupCountryClearClearsCity"
     (clearedCountry.value.country.isNone && clearedCountry.value.city.isNone &&
-      (← control clearedCountry "City").disabled)
-  let stopped ← apply cities "City" (.lookup .close)
-  check "LookupStopSearching" ((← search? stopped "City").isNone && stopped.value.city.isNone)
-  let cleared ← apply chosen "Country" (.lookup .clear)
-  check "LookupClear" cleared.value.country.isNone
+      (← combobox clearedCountry "City").choice.disabled)
   let failed ← execute searching
     (.loaded (← pendingFetch searching (countries "an")) (.error "offline"))
-  check "LookupFailureShown"
-    (((← search? failed "Country").map (·.results)) == some (.failed "offline"))
+  check "LookupFailureShown" ((← combobox failed "Country").notes == ["Could not search: offline"])
   let duplicated ← execute searching
     (.loaded (← pendingFetch searching (countries "an")) (.ok (Json.mkObj [
     ("found", toJson [germanyCandidate, germanyCandidate]),
     ("more", toJson false)])))
-  let duplicatedResults ← results? duplicated "Country"
-  check "LookupDuplicateResponseFails" (match duplicatedResults with
-    | some (.failed _) => true
-    | some .loading
-    | some (.found ..)
-    | none => false)
-  let country ← control opened "Country"
-  check "LookupTextIsClientBug"
+  check "LookupDuplicateResponseFails"
+    ((← combobox duplicated "Country").notes.any (·.startsWith "Could not search:"))
+  check "LookupNonOptionIsClientBug"
     (match ModelForm.execute (model := Delivery) Delivery.form opened
-        (.apply country.key (some (.text "Germany"))) with
-    | .error message => message == "Expected a lookup command."
+        (.apply (← combobox opened "Country").choice.key (some (.boolean true))) with
+    | .error message => message == "Expected an option."
     | .ok _ => false)
-  check "LookupProtocolDecodes"
-    (lookupOf (command (.search "an")) == some (.search "an") &&
-      lookupOf (command .close) == some .close &&
-      lookupOf (command (.choose "\"DE\"")) == some (.choose { value := "\"DE\"" }) &&
-      lookupOf (command .clear) == some .clear)
-  check "LookupProtocolRejectsNullableCommands"
-    ((lookupOf (Json.mkObj [("search", "an")])).isNone &&
-      (lookupOf (Json.mkObj [("choose", Json.null)])).isNone &&
-      (lookupOf (Json.mkObj [("lookup", Json.mkObj [("search", Json.null)])])).isNone &&
-      (lookupOf (Json.mkObj [("lookup", Json.mkObj [("choose", Json.null)])])).isNone)
 
 end Tests.Lookup

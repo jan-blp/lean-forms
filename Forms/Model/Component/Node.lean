@@ -33,6 +33,15 @@ inductive Editor : Type → Type 1 where
 
 abbrev Editor.text : Editor String := .formatted .plain
 
+/-- An editor drawn as a text box. -/
+inductive TextEditor : Type → Type where
+  | formatted {α : Type} (format : Format α) : TextEditor α
+  | whileTyping {α : Type} (editor : TextEditor α) : TextEditor α
+
+def TextEditor.editor {α : Type} : TextEditor α → Editor α
+  | .formatted format => .formatted format
+  | .whileTyping editor => .whileTyping editor.editor
+
 abbrev Editor.natural : Editor Nat := .formatted .natural
 
 abbrev Editor.integer : Editor Int := .formatted .integer
@@ -142,14 +151,6 @@ inductive ComponentNode : (Γ : Context) → (model state output : Type) → (ho
       (availability : Computation Γ α (SelectOption Key β → OptionAvailability))
       (hint : ChoiceHint)
       : ComponentNode Γ α Unit Unit 0
-  | lookup {Γ : Context}
-      {α Key Details : Type}
-      [toJson : Lean.ToJson Key]
-      (path : Path α (Option (Reference Key)))
-      (label : Computation Γ α String)
-      (search : Computation Γ α ((searchText : String) → Source (LookupResults Key Details)))
-      (availability : Computation Γ α (LookupCandidate Key Details → OptionAvailability))
-      : ComponentNode Γ α (Option String) Unit 0
   | output {Γ : Context}
       {α β : Type}
       (value : Computation Γ α β)
@@ -205,7 +206,7 @@ inductive ComponentNode : (Γ : Context) → (model state output : Type) → (ho
       : ComponentNode Γ α state β 0
 
 /-- Components owned in order, arranged into `views` views;
-`Δ` gives the hole count of each view in scope. -/
+`Δ` gives the shape of each view in scope. -/
 inductive PresentationNode
   : (Δ : ViewContext)
   → (Γ : Context)
@@ -225,8 +226,32 @@ inductive PresentationNode
       {α β γ ownedState bodyState : Type}
       {holes views : Nat}
       (component : ComponentNode Γ α ownedState β holes)
-      (body : PresentationNode (holes :: Δ) (⟨.readOnly, β⟩ :: Γ) α bodyState γ views)
+      (body : PresentationNode (.holes holes :: Δ) (⟨.readOnly, β⟩ :: Γ) α bodyState γ views)
       : PresentationNode Δ Γ α (ObservationState ownedState bodyState) γ views
+  /-- Owns a text box for the value at `target`: `body` places it as `ControlRef.here`. -/
+  | ownText {Δ : ViewContext}
+      {Γ : Context}
+      {α β γ bodyState : Type}
+      {views : Nat}
+      (target : Target Γ α β)
+      (label : Computation Γ α String)
+      (editor : TextEditor β)
+      (body : PresentationNode (.control .text :: Δ) Γ α bodyState γ views)
+      : PresentationNode Δ Γ α bodyState γ views
+  /-- Owns a choice as `select` does: `body` places it as `ControlRef.here`. -/
+  | ownChoice {Δ : ViewContext}
+      {Γ : Context}
+      {α β Key γ bodyState : Type}
+      {views : Nat}
+      [decidableEq : DecidableEq Key]
+      [key : Forms.Model.Key Key]
+      (target : Target Γ α β)
+      (label : Computation Γ α String)
+      (options : Computation Γ α (SelectOptions Key β))
+      (selected : β → Key)
+      (availability : Computation Γ α (SelectOption Key β → OptionAvailability))
+      (body : PresentationNode (.control .choice :: Δ) Γ α bodyState γ views)
+      : PresentationNode Δ Γ α bodyState γ views
   | bind {Δ : ViewContext}
       {Γ : Context}
       {α β γ state : Type}

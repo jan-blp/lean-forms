@@ -20,11 +20,10 @@ def fromJson : Json → Except String Input
     | .obj _ => .error "Expected a list of texts."
   | json@(.obj _) =>
     if let .ok evidence := json.getObjVal? "pick" then .pick <$> fromJson? evidence
-    else if let .ok input := json.getObjVal? "lookup" then .lookup <$> fromJson? input
     else if let .ok output := json.getObjVal? "hostWidget" then .ok (.hostWidget output)
-    else .error "Expected a pick, lookup command or host widget output."
+    else .error "Expected a pick or host widget output."
   | .null
-  | .num _ => .error "Expected a text, boolean, list of texts, pick, lookup command or host widget output."
+  | .num _ => .error "Expected a text, boolean, list of texts, pick or host widget output."
 
 def argumentFromJson : Option Json → Except String (Option Input)
   | none => .ok none

@@ -23,7 +23,7 @@ const named = {
   checkbox: true,
   choice: true,
   choices: true,
-  lookup: true,
+  combobox: false,
   output: false,
   button: false,
   tabBar: true,
@@ -37,6 +37,7 @@ const named = {
 /** Fields and list rows keep their identity, and focus, when siblings appear or disappear. */
 function key(component: FormsReact.Component, index: number): string {
   if ('group' in component && component.group.key) return `group:${component.group.key}`;
+  if ('combobox' in component) return `combobox:${component.combobox.choice.name}`;
   const [kind, props] = entry(component);
   return named[kind] ? `${kind}:${(props as { name: string }).name}` : `${kind}#${index}`;
 }

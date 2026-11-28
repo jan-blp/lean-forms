@@ -81,25 +81,32 @@ private def lookupRefresh : IO Unit := do
   let form := BusinessPartners.form
   let execute state event :=
     IO.ofExcept (ModelForm.execute (model := BusinessPartnerSelection) form state event)
-  let initial := ModelForm.openState (model := BusinessPartnerSelection)
-    form BusinessPartners.initial Env.nil supply
-  let some lookup := initial.evaluation.view.controls.find? (·.label == "Business partner")
-    | throw (IO.userError "FAIL missing lookup")
+  let definition :=
+    FormDefinition.ofModel BusinessPartnerSelection form BusinessPartners.initial
+  let (initial, _) ← IO.ofExcept (definition.openState (toJson BusinessPartners.initial) supply)
+  let initial : ModelForm.State form := initial
+  let some choice := initial.evaluation.view.controls.find? fun control =>
+      control.label == "Business partner" && match control.input with
+        | .choice .. => true
+        | .field ..
+        | .action
+        | .hostWidget .. => false
+    | throw (IO.userError "FAIL missing lookup choice")
   let some refresh := initial.evaluation.view.controls.find? (·.label == "Refresh partners")
     | throw (IO.userError "FAIL missing refresh")
-  let searching ← execute initial (.apply lookup.key (some (.lookup (.search ""))))
   let request := Api.request BusinessPartnersEndpoint.search ""
   let original ← IO.ofExcept
     ((LookupResults.select BusinessPartners.candidates (fun _ => True) 5).mapError toString)
-  let found ← execute searching
-    (.loaded (← pendingFetch searching request) (.ok (toJson original)))
-  let key := Reference.wireKey { id := "barcelona", displayText := "" }
-  let chosen ← execute found (.apply lookup.key (some (.lookup (.choose key))))
-  let reopened ← execute chosen (.apply lookup.key (some (.lookup (.search ""))))
-  let refreshing ← execute reopened (.apply refresh.key none)
+  let found ← execute initial
+    (.loaded (← pendingFetch initial request) (.ok (toJson original)))
+  let wire (id : String) : String :=
+    Key.encode (some (Reference.wireKey { id, displayText := "" }))
+  let chosen ← execute found (.apply choice.key (some (.text (wire "barcelona"))))
+  let refreshing ← execute chosen (.apply refresh.key none)
   let pending ← pendingFetch refreshing request
-  check "InvalidationPreservesSelection" (refreshing.value.partner == chosen.value.partner)
-  let early ← execute refreshing (.apply lookup.key (some (.lookup (.choose key))))
+  check "InvalidationPreservesSelection"
+    (refreshing.value.partner == chosen.value.partner && chosen.value.partner.isSome)
+  let early ← execute refreshing (.apply choice.key (some (.text (wire "girona"))))
   check "InvalidationPreventsChoosingStaleResults" early.ui.rejection.isSome
   let changed := BusinessPartners.candidates.map fun candidate =>
     if candidate.reference.id == "barcelona" then
@@ -107,10 +114,10 @@ private def lookupRefresh : IO Unit := do
     else candidate
   let changed ← IO.ofExcept ((LookupResults.ofList changed false).mapError toString)
   let reloaded ← execute refreshing (.loaded pending (.ok (toJson changed)))
-  let rejected ← execute reloaded (.apply lookup.key (some (.lookup (.choose key))))
+  let rejected ← execute reloaded (.apply choice.key (some (.text (wire "barcelona"))))
   check "InvalidationUsesUpdatedAvailability"
     (rejected.ui.rejection ==
-      some (toString (InvocationError.disabledMatch key "Newly blocked.")) &&
+      some (toString (InvocationError.disabledBranch (wire "barcelona") "Newly blocked.")) &&
       rejected.value.partner == chosen.value.partner)
 
 def run : IO Unit := do

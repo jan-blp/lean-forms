@@ -24,7 +24,6 @@ def ComponentNode.initialState
   | .withAvailability _ body => body.initialState
   | .onChange _ body => { pending := none, call := none, body := body.initialState }
   | .select (decidableEq := _) (key := _) .. => ()
-  | .lookup (toJson := _) .. => none
   | .collection .. => {}
   | .zoom? _ body => body.initialState
   | .zoom _ body => body.initialState
@@ -41,6 +40,8 @@ def PresentationNode.initialState
   match presentation with
   | .layout .. => ()
   | .own component body => ⟨component.initialState, body.initialState⟩
+  | .ownText (body := body) .. => body.initialState
+  | .ownChoice (decidableEq := _) (key := _) (body := body) .. => body.initialState
   | .bind initial body => ⟨initial, body.initialState⟩
 
 end

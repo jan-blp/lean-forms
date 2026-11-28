@@ -15,15 +15,15 @@ def summary
     run := fun rows => String.intercalate ", " ((rows.filter (·.selected)).map (·.description)) }
   .withOutput (.computed "Selected descriptions" text) text
 
-def summaryAbove : Layout [0, 0] :=
+def summaryAbove : Layout [.holes 0, .holes 0] :=
   .group (some "Selected items") .plain [.place .here, .place (.there .here)]
 
-def tableAbove : Layout [0, 0] :=
+def tableAbove : Layout [.holes 0, .holes 0] :=
   .group (some "Selected items") .plain [.place (.there .here), .place .here]
 
 /-- Owns the table and its summary; `arrangement` only decides where they appear. -/
 def tableSummary
-  (arrangement : Layout [0, 0] := summaryAbove)
+  (arrangement : Layout [.holes 0, .holes 0] := summaryAbove)
   : Component [] (Collection String) String := named%
   present%
     own% table := selectionTable;

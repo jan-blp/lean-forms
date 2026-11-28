@@ -3,6 +3,7 @@ module
 public import Forms.ExampleForms.Registry
 public import Tests.FreshId
 public import Tests.Fetch
+public import Tests.Combobox
 public meta import Forms.Model.Lookup.Theorems
 
 public section
@@ -32,22 +33,19 @@ private def execute
   IO.ofExcept
     (ModelForm.execute (model := BusinessPartnerSelection) BusinessPartners.form state event)
 
-private def apply (state : State) (command : LookupInput) : IO State := do
-  let lookup := (← control BusinessPartners.form state "Business partner").key
-  execute state (.apply lookup (some (.lookup command)))
-
-private def key (id : String) : LookupKey :=
-  Reference.wireKey { id, displayText := "" }
-
 private def snapshot (state : State) := ModelForm.snapshot BusinessPartners.form state
 
-private def searchOpen (state : State) : Bool :=
-  (snapshot state).controls.any fun control => match control.input with
-    | .lookup _ search => search.isSome
-    | .field ..
-    | .choice ..
-    | .action
-    | .hostWidget .. => false
+private def partner (state : State) : IO Combobox.Found :=
+  Combobox.find (snapshot state).view "Business partner"
+
+private def reference (id : String) : Reference String := { id, displayText := "" }
+
+private def choose (state : State) (id : String) : IO State := do
+  execute state
+    (.apply (← partner state).choice.key (some (.text (Combobox.wire (reference id)))))
+
+private def type (state : State) (text : String) : IO State := do
+  execute state (.apply (← partner state).search.key (some (.text text)))
 
 private def settle (state : State) : IO State :=
   state.outbox.foldlM (init := state) fun state effect => match effect with
@@ -89,62 +87,52 @@ def run : IO Unit := do
   let definition :=
     FormDefinition.ofModel BusinessPartnerSelection BusinessPartners.form BusinessPartners.initial
   let (opened, _) ← IO.ofExcept (definition.openState (toJson BusinessPartners.initial) supply)
-  let searching ← apply opened (.search "")
-  let early ← apply searching (.choose (key "barcelona"))
+  let early ← choose opened "barcelona"
   check "CandidateChooseBeforeLoadingRejected" ((snapshot early).ui.rejection.isSome)
-  let found ← settle searching
-  let foundControl ← control BusinessPartners.form found "Business partner"
-  let options ← match foundControl.input with
-    | .lookup _ (some { results := .found options _, .. }) => pure options
-    | .lookup _ none
-    | .lookup _ (some { results := .loading, .. })
-    | .lookup _ (some { results := .failed _, .. })
-    | .field ..
-    | .choice ..
-    | .action
-    | .hostWidget .. => throw (IO.userError "FAIL missing candidate options")
+  let found ← settle opened
   check "CandidateDisabledReasonProjected"
-    (options.map (·.disabledReason) ==
+    ((← partner found).choice.input.options.map (·.disabledReason) ==
       [some "Account is blocked.", none, some "Account is closed.", none,
         some "Account is blocked."])
   let wire := (snapshot found).toWire "business-partners" "test" "/api/submit"
   check "CandidatePayloadNotSentToReact" (!(toJson wire.view).compress.contains "VAT-200")
-  let rejected ← apply found (.choose (key "alpine"))
+  let rejected ← choose found "alpine"
   check "CandidateForgedDisabledChoiceRejected"
     ((snapshot rejected).ui.rejection ==
-      some (toString (InvocationError.disabledMatch (key "alpine") "Account is blocked.")) &&
-      rejected.value.partner.isNone && searchOpen rejected)
-  let chosen ← apply found (.choose (key "barcelona"))
+      some (toString (InvocationError.disabledBranch (Combobox.wire (reference "alpine"))
+        "Account is blocked.")) &&
+      rejected.value.partner.isNone)
+  let chosen ← choose found "barcelona"
   check "CandidateChooseStoresOnlyReference"
     (chosen.value.partner == some { id := "barcelona", displayText := "Barcelona Office" } &&
       toJson chosen.value == Json.mkObj [
         ("partner", Json.mkObj [("id", "barcelona"), ("displayText", "Barcelona Office")])])
-  let reopened ← settle (← apply chosen (.search ""))
-  let rejected ← apply reopened (.choose (key "girona"))
+  let rejected ← choose chosen "girona"
   check "CandidateDisabledChoicePreservesSelection"
-    (rejected.value.partner == chosen.value.partner && searchOpen rejected)
-  let byVat ← settle (← apply chosen (.search "VAT-400"))
-  let byVat ← apply byVat (.choose (key "vic"))
+    (rejected.value.partner == chosen.value.partner && (snapshot rejected).ui.rejection.isSome)
+  let byVat ← settle (← type chosen "VAT-400")
+  let byVat ← choose byVat "vic"
   check "CandidateSearchUsesTypedPayload" (byVat.value.partner.map (·.id) == some "vic")
-  let closed ← apply reopened .close
-  let stale ← apply closed (.choose (key "barcelona"))
-  check "CandidateClosedSearchRejectsChoice" ((snapshot stale).ui.rejection.isSome)
+  let unmatched ← settle (← type found "nothing matches this")
+  let stale ← choose unmatched "barcelona"
+  check "CandidateUnlistedChoiceRejected" ((snapshot stale).ui.rejection.isSome)
 
   let initial : Restricted.Raw := { partner := none, locked := false }
   let definition := FormDefinition.ofModel Restricted restrictedForm initial
   let (opened, _) ← IO.ofExcept (definition.openState (toJson initial) supply)
   let execute state event :=
     IO.ofExcept (ModelForm.execute (model := Restricted) restrictedForm state event)
-  let lookup := (← control restrictedForm opened "Business partner").key
-  let searching ← execute opened (.apply lookup (some (.lookup (.search ""))))
   let request := Api.request BusinessPartnersEndpoint.search ""
-  let found ← execute searching (.loaded (← pendingFetch searching request) (.ok (toJson results)))
+  let found ← execute opened (.loaded (← pendingFetch opened request) (.ok (toJson results)))
+  let choice := (← Combobox.find (ModelForm.snapshot restrictedForm found).view
+    "Business partner").choice
   let locked ← execute found
     (.apply (← control restrictedForm found "Locked").key (some (.boolean true)))
-  let rejected ← execute locked (.apply lookup (some (.lookup (.choose (key "barcelona")))))
+  let barcelona := Combobox.wire (reference "barcelona")
+  let rejected ← execute locked (.apply choice.key (some (.text barcelona)))
   check "CandidateAvailabilityReevaluated"
     ((ModelForm.snapshot restrictedForm rejected).ui.rejection ==
-      some (toString (InvocationError.disabledMatch (key "barcelona") "Selection is locked.")) &&
+      some (toString (InvocationError.disabledBranch barcelona "Selection is locked.")) &&
       rejected.value.partner.isNone)
 
 end Tests.LookupCandidates

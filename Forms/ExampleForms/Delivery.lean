@@ -69,11 +69,8 @@ def Delivery.form : Component [] Delivery.Raw :=
     .onChange (fun before after =>
       if before.country.map (·.id) == after.country.map (·.id) then 1
       else .write path[Delivery.Field.city] (.const none)) <|
-      .group "Country" [
-        .lookup path[Delivery.Field.country] "Country"
-          (.const (Api.source DeliveryEndpoint.countries)) (.const OptionAvailability.always),
-        .searchSelect path[Delivery.Field.country] "Country (composed)" "Search countries"
-          (.const (Api.source DeliveryEndpoint.countries)) (.const OptionAvailability.always)],
+      .lookup path[Delivery.Field.country] "Country"
+        (.const (Api.source DeliveryEndpoint.countries)) (.const OptionAvailability.always),
     .disabledWhen { inputs := inputs[path[Delivery.Field.country]], run := Option.isNone } <|
       .lookup path[Delivery.Field.city] "City"
         { inputs := inputs[path[Delivery.Field.country]]

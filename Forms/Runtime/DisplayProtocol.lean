@@ -23,7 +23,6 @@ def widgetName : Editor → String
   | .field (.choices ..) _ => "choices"
   | .choice (hint := .plain) .. => "choice"
   | .choice (hint := .tabs) .. => "tabs"
-  | .lookup .. => "lookup"
   | .action => "action"
   | .hostWidget .. => "hostWidget"
 

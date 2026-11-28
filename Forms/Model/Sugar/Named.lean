@@ -31,7 +31,7 @@ abbrev bindComponent
   .bind initial (body .here)
 
 abbrev bindPresentation
-  {owned : List Nat}
+  {owned : ViewContext}
   {Γ : Context}
   {α β γ : Type}
   {views : Nat}
@@ -50,13 +50,13 @@ abbrev observeComponent
   .observe producer (body .here)
 
 abbrev ownComponent
-  {owned : List Nat}
+  {owned : ViewContext}
   {Γ : Context}
   {α β γ : Type}
   {holes views : Nat}
   (component : Component Γ α β holes)
-  (body : InputRef (⟨.readOnly, β⟩ :: Γ) β → ViewRef (holes :: owned) holes →
-    Presentation (holes :: owned) (⟨.readOnly, β⟩ :: Γ) α γ views)
+  (body : InputRef (⟨.readOnly, β⟩ :: Γ) β → ViewRef (.holes holes :: owned) holes →
+    Presentation (.holes holes :: owned) (⟨.readOnly, β⟩ :: Γ) α γ views)
   : Presentation owned Γ α γ views :=
   .own component (body .here .here)
 
@@ -78,7 +78,7 @@ abbrev rowPresentation
   body Ref.row Ref.rowRemoved
 
 abbrev tabsPresentation
-  {owned : List Nat}
+  {owned : ViewContext}
   {Γ : Context}
   {α β : Type}
   {n : Nat}
@@ -89,8 +89,8 @@ abbrev tabsPresentation
   (body :
     Var (⟨.readOnly, Unit⟩ :: ⟨.writable, Fin (n + 1)⟩ :: Γ) (Fin (n + 1)) →
     InputRef (⟨.readOnly, Unit⟩ :: ⟨.writable, Fin (n + 1)⟩ :: Γ) Unit →
-    ViewRef (0 :: owned) 0 →
-    Presentation (0 :: owned) (⟨.readOnly, Unit⟩ :: ⟨.writable, Fin (n + 1)⟩ :: Γ) α β)
+    ViewRef (.holes 0 :: owned) 0 →
+    Presentation (.holes 0 :: owned) (⟨.readOnly, Unit⟩ :: ⟨.writable, Fin (n + 1)⟩ :: Γ) α β)
   : Presentation owned Γ α β :=
   .tabs (label .here) (labels .here) (body (.there .here) .here .here)
 

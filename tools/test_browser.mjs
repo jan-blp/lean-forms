@@ -578,7 +578,8 @@ try {
     await tick();
     check(input('Country').value === 'Catalonia' && input('City').value === 'Barcelona' &&
       !field('Country').querySelector('[role=listbox]'), 'Closing the search changed the selection');
-    field('Country').querySelector('.clear').click();
+    [...field('Country').parentElement.querySelectorAll(':scope > button')]
+      .find(button => button.textContent === 'Clear').click();
     await tick();
     check(input('Country').value === '' && input('City').value === '' && input('City').disabled,
       'Clearing the country retained the city');
@@ -589,9 +590,7 @@ try {
     const active = () => document.getElementById(partner().getAttribute('aria-activedescendant'));
     const key = value => partner().dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true }));
     partner().focus();
-    await type(partner(), '');
-    // Opening with ArrowDown also covers browsing before any text is typed.
-    key('ArrowDown');
+    // Focusing opens the matches for the empty search, which load with the form.
     await wait(() => options().length === 5);
     check(options().filter(option => option.getAttribute('aria-disabled') === 'true').length === 3,
       'Blocked partners were not displayed as disabled');
@@ -669,7 +668,11 @@ try {
     key('Escape');
     await tick();
     check(partner().value === 'Vic Components', 'Refreshing cleared the saved selection');
+    await click('[data-action=submit]');
+    await wait(() => status() === 'Blocked after refresh.');
     window.fetch = originalFetch;
+    refresh.click();
+    await wait(() => !field('Business partner').textContent.includes('Blocked after refresh.'));
     await submit();
     const saved = submitted().partner;
     check(saved.id === 'vic' && Object.keys(saved).sort().join(',') === 'displayText,id',

@@ -34,6 +34,7 @@ private def texts (label : String) : Display.View → List String
   | .list (children := children) .. => textsAll label children
   | .table (rows := rows) (footer := footer) .. => textsRows label rows ++ texts label footer
   | .keyed _ body => texts label body
+  | .combobox (note := note) .. => textsAll label note
   | .control _ => []
   | .marker _ => []
   | .hidden => []

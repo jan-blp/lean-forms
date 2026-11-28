@@ -46,7 +46,7 @@ theorem hostWidget_writes_accepted
   cases disabled
   · cases trigger with
     | input argument epoch =>
-      rcases argument with _ | ⟨_ | _ | _ | _ | _ | sent⟩ <;>
+      rcases argument with _ | ⟨_ | _ | _ | _ | sent⟩ <;>
         simp [Trigger.argument] at applied
       rcases decoded : contract.outputFromJson.fromJson? sent with _ | output <;>
         simp [decoded] at applied

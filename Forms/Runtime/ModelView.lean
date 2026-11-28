@@ -97,20 +97,6 @@ def button
 def option {Key : Type} [Lean.ToJson Key] (reference : Reference Key) : Display.ChoiceOption :=
   { value := reference.wireKey.value, label := reference.displayText }
 
-def searchResults
-  {Key Details : Type}
-  [Lean.ToJson Key]
-  (availability : LookupCandidate Key Details → OptionAvailability)
-  : Status (LookupResults Key Details) → Display.SearchResults
-  | .loading => .loading
-  | .failed message => .failed message
-  | .ready results => .found (results.found.map fun candidate => {
-      value := candidate.wireKey.value
-      label := candidate.reference.displayText
-      disabledReason := match availability candidate with
-        | .enabled => none
-        | .disabled reason => some reason }) results.more
-
 inductive ActionError where
   | decode (error : DecodeError)
   | invalid (error : Model.InvocationError)
@@ -215,7 +201,7 @@ def Ambient.messagesFor (ambient : Ambient) (key : ControlKey) : List Message :=
 
 def targetControl
   {Γ : Context}
-  {α β : Type}
+  {α β Input : Type}
   (written : Model.Target Γ α β)
   (key : ErasedLocation → ControlKey)
   (ambient : Ambient)
@@ -223,8 +209,8 @@ def targetControl
   (location : ErasedLocation)
   (label : String)
   (disabled : Bool)
-  (input : Display.Editor)
-  : Display.Control :=
+  (input : Input)
+  : Display.ControlOf Input :=
   match written with
   | .path path =>
     let location := location ++ path.erase
@@ -295,23 +281,30 @@ def observed
 /-- A view given the content of each of its `holes`. -/
 abbrev Hollow (holes : Nat) := Vector (List Display.View) holes → Display.View
 
-/-- An owned component's view, kept until a layout places it. -/
-structure Prepared (holes : Nat) where
-  view : Hollow holes
+/-- An owned view as its shape says: a view with holes, or a typed control. -/
+abbrev Shaped : ViewShape → Type
+  | .holes holes => Hollow holes
+  | .control .text => Display.ControlOf Display.TextInput
+  | .control .choice => Display.ControlOf Display.ChoiceInput
 
-abbrev Presentations (Δ : ViewContext) := {holes : Nat} → ViewRef Δ holes → Prepared holes
+/-- The owned views in scope, kept until a layout places them. -/
+abbrev Presentations (Δ : ViewContext) := {shape : ViewShape} → Member shape Δ → Shaped shape
 
 mutual
 def renderLayout
   {Δ : ViewContext}
-  (views : {holes : Nat} → ViewRef Δ holes → Hollow holes)
+  (views : Presentations Δ)
   : Layout Δ → Display.View
   | .fill view contents => views view (renderFills views contents)
+  | .control (shape := .text) view => .control ((views view).erase Display.TextInput.editor)
+  | .control (shape := .choice) view => .control ((views view).erase Display.ChoiceInput.editor)
+  | .combobox search choice picked note =>
+    .combobox (views search) (views choice) picked (renderAll views note)
   | .group label hint children => .stack label hint (renderAll views children)
 
 def renderAll
   {Δ : ViewContext}
-  (views : {holes : Nat} → ViewRef Δ holes → Hollow holes)
+  (views : Presentations Δ)
   : List (Layout Δ) → List Display.View
   | [] => []
   | child :: rest => renderLayout views child :: renderAll views rest
@@ -319,7 +312,7 @@ def renderAll
 def renderFills
   {Δ : ViewContext}
   {holes : Nat}
-  (views : {holes : Nat} → ViewRef Δ holes → Hollow holes)
+  (views : Presentations Δ)
   : Fills Δ holes → Vector (List Display.View) holes
   | .nil => #v[]
   | .cons content rest => (#v[renderAll views content] ++ renderFills views rest).cast (by omega)
@@ -339,6 +332,128 @@ def NodeEvaluation.closed
   (evaluation : NodeEvaluation Γ α state β (Hollow 0))
   : NodeEvaluation Γ α state β :=
   evaluation.mapView (· #v[])
+
+def textInput {β : Type} : Model.TextEditor β → β → Display.TextInput
+  | .formatted format, value =>
+    { kind := format.kind, value := format.print value, commit := .onLeave }
+  | .whileTyping editor, value => { textInput editor value with commit := .whileTyping }
+
+/-- A field's control, showing its value as `shown` says, and how it applies input. -/
+def evaluateField
+  {Γ : Context}
+  {α β Shown : Type}
+  (written : Model.Target Γ α β)
+  (label : Computation Γ α String)
+  (widget : Model.Editor β)
+  (evidence : FieldEvidence written)
+  (shown : β → Shown)
+  (value : α)
+  (env : Env Γ)
+  (ambient : Ambient)
+  (target : Display.Target)
+  (location : ErasedLocation)
+  (disabled : Bool)
+  : NodeEvaluation Γ α Unit Unit (Display.ControlOf Shown) :=
+  let current := written.get value env
+  { output := ()
+    locals := ()
+    view := targetControl written .edit ambient target location (label.eval value env) disabled
+      (shown current)
+    requests := []
+    pending := []
+    apply := fun route trigger => match route with
+      | [] => do
+        if disabled then throw (.invalid .disabled)
+        let some input ← trigger.argument | throw (.decode (.clientBug .missingArgument))
+        match input with
+        | .pick picked => match written, evidence with
+          | .path path, .recordedAt slot =>
+            let updated ← MonadExcept.ofExcept ((readPick slot.read picked).mapError .decode)
+            return {
+              value := slot.path.set (some picked) (path.set updated value)
+              state := env
+              locals := (), invalidations := [], call := none }
+          | .path _, .none
+          | .var _, .none => throw (.decode (.clientBug .noEvidence))
+        | .text _
+        | .boolean _
+        | .texts _
+        | .hostWidget _ =>
+          let updated ← MonadExcept.ofExcept ((Input.decode widget input).mapError .decode)
+          return written.set updated value env
+      | _ => absent }
+
+def evaluateSelect
+  {Γ : Context}
+  {α β ChoiceKey : Type}
+  [DecidableEq ChoiceKey]
+  [Model.Key ChoiceKey]
+  (written : Model.Target Γ α β)
+  (label : Computation Γ α String)
+  (options : Computation Γ α (SelectOptions ChoiceKey β))
+  (selected : β → ChoiceKey)
+  (availability : Computation Γ α (SelectOption ChoiceKey β → OptionAvailability))
+  (value : α)
+  (env : Env Γ)
+  (ambient : Ambient)
+  (target : Display.Target)
+  (location : ErasedLocation)
+  (disabled : Bool)
+  : NodeEvaluation Γ α Unit Unit (Display.ControlOf Display.ChoiceInput) :=
+  let options := options.eval value env
+  let availability := availability.eval value env
+  let selected := selected (written.get value env)
+  let shown := if options.options.any (·.key == selected) then Key.encode selected else ""
+  let control := targetControl written .select ambient target location (label.eval value env)
+    disabled
+    ({ selected := shown
+       options := options.options.map fun option => {
+         value := Key.encode option.key
+         label := option.label
+         disabledReason := match availability option with
+           | .enabled => none
+           | .disabled reason => some reason } } : Display.ChoiceInput)
+  { output := ()
+    locals := ()
+    view := { control with
+      messages := control.messages ++
+        (control.input.editor.disabledChoice.map ({ kind := .error, text := · })).toList }
+    requests := []
+    pending := []
+    apply := fun route trigger => do
+      if disabled then throw (.invalid .disabled)
+      match route, ← trigger.argument with
+      | [], some (.text wire) =>
+        let some key := Key.decode wire | throw (.invalid (.unavailableBranch wire))
+        let option ← match options.choose availability key with
+          | .ok option => pure option
+          | .error .unlisted => throw (.invalid (.unavailableBranch wire))
+          | .error (.disabled reason) => throw (.invalid (.disabledBranch wire reason))
+        if option.key == selected then
+          return { value, state := env, locals := (), invalidations := [], call := none }
+        return written.set option.start value env
+      | [], some _ => throw (.decode (.clientBug (.wrongArgument "an option")))
+      | [], none => throw (.decode (.clientBug .missingArgument))
+      | _, _ => absent }
+
+/-- An owned `control` beside `body` in the same context; routes `0` and `1` reach each. -/
+def beside
+  {Γ : Context}
+  {α state β controlView viewType : Type}
+  (control : NodeEvaluation Γ α Unit Unit controlView)
+  (body : NodeEvaluation Γ α state β viewType)
+  : NodeEvaluation Γ α state β viewType where
+  output := body.output
+  locals := body.locals
+  view := body.view
+  requests := control.requests ++ body.requests
+  pending := control.pending.map (·.under 0) ++ body.pending.map (·.under 1)
+  apply := fun route trigger => match route with
+    | 0 :: rest => do
+      let updated ← control.apply rest trigger
+      return updated.mapLocals fun _ => body.locals
+    | 1 :: rest => body.apply rest trigger
+    | _ => absent
 
 def renderCollection
   {Γ : Context}
@@ -383,37 +498,10 @@ def evaluateNode
   : NodeEvaluation Γ α state β (Hollow holes) :=
   match component with
   | .field written label widget evidence =>
-    let current := written.get value env
-    let control := targetControl written .edit ambient target location (label.eval value env)
-      disabled
-      (.field (editorValue widget current) (evidenceOf widget value current evidence))
-    { output := ()
-      locals := ()
-      view := fun _ => .control control
-      requests := []
-      pending := []
-      apply := fun route trigger => match route with
-        | [] => do
-          if disabled then throw (.invalid .disabled)
-          let some input ← trigger.argument | throw (.decode (.clientBug .missingArgument))
-          match input with
-          | .pick picked => match written, evidence with
-            | .path path, .recordedAt slot =>
-              let updated ← MonadExcept.ofExcept ((readPick slot.read picked).mapError .decode)
-              return {
-                value := slot.path.set (some picked) (path.set updated value)
-                state := env
-                locals := (), invalidations := [], call := none }
-            | .path _, .none
-            | .var _, .none => throw (.decode (.clientBug .noEvidence))
-          | .text _
-          | .boolean _
-          | .texts _
-          | .lookup _
-          | .hostWidget _ =>
-            let updated ← MonadExcept.ofExcept ((Input.decode widget input).mapError .decode)
-            return written.set updated value env
-        | _ => absent }
+    let shown := fun current =>
+      Display.Editor.field (editorValue widget current) (evidenceOf widget value current evidence)
+    (evaluateField written label widget evidence shown value env ambient target location
+      disabled).mapView fun control _ => .control control
   | .hostWidget contract written label input =>
     let current := input.eval value env
     let control := targetControl written .edit ambient target location (label.eval value env)
@@ -526,90 +614,9 @@ def evaluateNode
         | (_ + 1) :: _, .react
         | (_ + 1) :: _, .resume .. => absent }
   | .select (decidableEq := _) (key := _) written label options selected availability hint =>
-    let options := options.eval value env
-    let availability := availability.eval value env
-    let selected := selected (written.get value env)
-    let shown := if options.options.any (·.key == selected) then Key.encode selected else ""
-    let control := targetControl written .select ambient target location (label.eval value env)
-      disabled
-      (.choice shown (options.options.map fun option => {
-        value := Key.encode option.key
-        label := option.label
-        disabledReason := match availability option with
-          | .enabled => none
-          | .disabled reason => some reason }) hint)
-    let control := { control with
-      messages := control.messages ++
-        (control.input.disabledChoice.map ({ kind := .error, text := · })).toList }
-    { output := ()
-      locals := ()
-      view := fun _ => .control control
-      requests := []
-      pending := []
-      apply := fun route trigger => do
-        if disabled then throw (.invalid .disabled)
-        match route, ← trigger.argument with
-        | [], some (.text wire) =>
-          let some key := Key.decode wire | throw (.invalid (.unavailableBranch wire))
-          let option ← match options.choose availability key with
-            | .ok option => pure option
-            | .error .unlisted => throw (.invalid (.unavailableBranch wire))
-            | .error (.disabled reason) => throw (.invalid (.disabledBranch wire reason))
-          if option.key == selected then
-            return { value, state := env, locals := (), invalidations := [], call := none }
-          return written.set option.start value env
-        | [], some _ => throw (.decode (.clientBug (.wrongArgument "an option")))
-        | [], none => throw (.decode (.clientBug .missingArgument))
-        | _, _ => absent }
-  | .lookup (toJson := _) path label search availability =>
-    let location := location ++ path.erase
-    let search := search.eval value env
-    let availability := availability.eval value env
-    let status (text : String) := (search text).resolve ambient.cache
-    let control : Display.Control := {
-      key := .edit location
-      target, location, disabled
-      label := label.eval value env
-      messages := ambient.messagesAt location
-      input := .lookup ((path.get value).map option)
-        (locals.map fun text => { text, results := searchResults availability (status text) }) }
-    { output := ()
-      locals
-      view := fun _ => .control control
-      requests := (locals.bind (search · |>.request?)).toList
-      pending := []
-      apply := fun route trigger => match route with
-        | [] => do
-          if disabled then throw (.invalid .disabled)
-          match ← trigger.argument with
-          | some (.lookup input) => match input with
-            | .search text =>
-              return {
-                value, state := env, locals := some text, invalidations := [], call := none }
-            | .close =>
-              return { value, state := env, locals := none, invalidations := [], call := none }
-            | .clear =>
-              return { value := path.set none value, state := env
-                       locals := none, invalidations := [], call := none }
-            | .choose key =>
-              let some results := (match locals.map status with
-                | some (.ready results) => some results
-                | some .loading
-                | some (.failed _)
-                | none => none) | throw (.invalid (.unlistedMatch key))
-              let reference ← match results.choose availability key with
-                | .ok reference => pure reference
-                | .error (.unlisted key) => throw (.invalid (.unlistedMatch key))
-                | .error (.disabled key reason) => throw (.invalid (.disabledMatch key reason))
-              return { value := path.set (some reference) value, state := env
-                       locals := none, invalidations := [], call := none }
-          | some (.text _)
-          | some (.boolean _)
-          | some (.texts _)
-          | some (.pick _)
-          | some (.hostWidget _) => throw (.decode (.clientBug (.wrongArgument "a lookup command")))
-          | none => throw (.decode (.clientBug .missingArgument))
-        | _ => absent }
+    (evaluateSelect written label options selected availability value env ambient target location
+      disabled).mapView fun control _ =>
+        .control (control.erase fun input => .choice input.selected input.options hint)
   | .output computation =>
     { output := computation.eval value env
       locals := ()
@@ -740,19 +747,38 @@ def evaluatePresentation
     let layouts := arrangement.eval value env
     { output := output.eval value env
       locals := ()
-      view := layouts.map (renderLayout fun view => (presentations view).view)
+      view := layouts.map (renderLayout presentations)
       requests := []
       pending := []
       apply := fun _ _ => absent }
   | .own (holes := owns) component body =>
     let child := evaluateNode component value env ambient locals.producer (target.child 0)
       location disabled
-    let presentations : Presentations (owns :: Δ) := fun {holes} view => match holes, view with
-      | _, .here => ⟨child.view⟩
+    let presentations : Presentations (.holes owns :: Δ) := fun {shape} view =>
+      match shape, view with
+      | _, .here => child.view
       | _, .there view => presentations view
     let body := evaluatePresentation body value (Env.cons child.output env) ambient
       locals.consumers (target.child 1) location disabled presentations
     observed child body body.view
+  | .ownText written label editor body =>
+    let control := evaluateField written label editor.editor .none (textInput editor) value env
+      ambient (target.child 0) location disabled
+    let presentations : Presentations (.control .text :: Δ) := fun {shape} view =>
+      match shape, view with
+      | _, .here => control.view
+      | _, .there view => presentations view
+    beside control <| evaluatePresentation body value env ambient locals (target.child 1) location
+      disabled presentations
+  | .ownChoice (decidableEq := _) (key := _) written label options selected availability body =>
+    let control := evaluateSelect written label options selected availability value env ambient
+      (target.child 0) location disabled
+    let presentations : Presentations (.control .choice :: Δ) := fun {shape} view =>
+      match shape, view with
+      | _, .here => control.view
+      | _, .there view => presentations view
+    beside control <| evaluatePresentation body value env ambient locals (target.child 1) location
+      disabled presentations
   | .bind _ body =>
     bound locals.value <| evaluatePresentation body value (Env.cons locals.value env) ambient
       locals.tail (target.child 0) location disabled presentations

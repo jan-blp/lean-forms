@@ -35,6 +35,18 @@ theorem View.dedupeFrom_spec
   | .keyed key body =>
     have := View.dedupeFrom_spec seen body nodup
     simpa [View.dedupeFrom, View.controls] using this
+  | .combobox search choice picked note =>
+    by_cases h : search.key ∈ seen ∨ choice.key ∈ seen ∨ search.key = choice.key
+    · simp [View.dedupeFrom, h, View.controls, nodup]
+    · have fresh : (choice.key :: search.key :: seen).Nodup := by
+        simp only [not_or] at h
+        simp [h.1, h.2.1, Ne.symm h.2.2, nodup]
+      have ⟨note_keys, note_nodup⟩ := View.dedupeAll_spec _ note fresh
+      refine ⟨?_, ?_⟩
+      · simp only [View.dedupeFrom, h, ite_false, View.controls]
+        rw [note_keys]
+        simp [ControlOf.erase]
+      · simpa [View.dedupeFrom, h] using note_nodup
   | .hidden => simp [View.dedupeFrom, View.controls, nodup]
   | .computed .. => simp [View.dedupeFrom, View.controls, nodup]
   | .marker _ => simp [View.dedupeFrom, View.controls, nodup]

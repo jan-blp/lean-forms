@@ -142,6 +142,7 @@ private partial def markersOf : Display.View → List (List ReportMessage)
   | .table (rows := rows) (footer := footer) .. =>
     rows.flatMap (·.cells.flatMap markersOf) ++ markersOf footer
   | .keyed _ body => markersOf body
+  | .combobox (note := note) .. => note.flatMap markersOf
   | .control _ => []
   | .computed .. => []
   | .hidden => []

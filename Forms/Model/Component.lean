@@ -239,17 +239,6 @@ abbrev Component.selectWithAvailability
   : Component Γ α :=
   { LocalState := Unit, node := .select (.path path) label options selected availability .plain }
 
-abbrev Component.lookup
-  {Γ : Context}
-  {α Key Details : Type}
-  [Lean.ToJson Key]
-  (path : Path α (Option (Reference Key)))
-  (label : Computation Γ α String)
-  (search : Computation Γ α ((searchText : String) → Source (LookupResults Key Details)))
-  (availability : Computation Γ α (LookupCandidate Key Details → OptionAvailability))
-  : Component Γ α :=
-  { LocalState := Option String, node := .lookup path label search availability }
-
 structure Labelled (β : Type) where
   value : β
   label : String
@@ -377,10 +366,39 @@ abbrev Presentation.own
   {α β γ : Type}
   {holes views : Nat}
   (component : Component Γ α β holes)
-  (body : Presentation (holes :: Δ) (⟨.readOnly, β⟩ :: Γ) α γ views)
+  (body : Presentation (.holes holes :: Δ) (⟨.readOnly, β⟩ :: Γ) α γ views)
   : Presentation Δ Γ α γ views :=
   { LocalState := ObservationState component.LocalState body.LocalState
     node := .own component.node body.node }
+
+abbrev Presentation.ownText
+  {Δ : ViewContext}
+  {Γ : Context}
+  {α β γ : Type}
+  {views : Nat}
+  (target : Target Γ α β)
+  (label : Computation Γ α String)
+  (editor : TextEditor β)
+  (body : Presentation (.control .text :: Δ) Γ α γ views)
+  : Presentation Δ Γ α γ views :=
+  { LocalState := body.LocalState, node := .ownText target label editor body.node }
+
+abbrev Presentation.ownChoice
+  {Δ : ViewContext}
+  {Γ : Context}
+  {α β Key γ : Type}
+  {views : Nat}
+  [DecidableEq Key]
+  [Forms.Model.Key Key]
+  (target : Target Γ α β)
+  (label : Computation Γ α String)
+  (options : Computation Γ α (SelectOptions Key β))
+  (selected : β → Key)
+  (availability : Computation Γ α (SelectOption Key β → OptionAvailability))
+  (body : Presentation (.control .choice :: Δ) Γ α γ views)
+  : Presentation Δ Γ α γ views :=
+  { LocalState := body.LocalState
+    node := .ownChoice target label options selected availability body.node }
 
 abbrev Presentation.bind
   {Δ : ViewContext}
@@ -401,7 +419,7 @@ abbrev Presentation.tabs
   {α β : Type}
   (label : Computation (⟨.writable, Fin (n + 1)⟩ :: Γ) α String)
   (labels : Computation (⟨.writable, Fin (n + 1)⟩ :: Γ) α (Vector String (n + 1)))
-  (body : Presentation (0 :: Δ) (⟨.readOnly, Unit⟩ :: ⟨.writable, Fin (n + 1)⟩ :: Γ) α β)
+  (body : Presentation (.holes 0 :: Δ) (⟨.readOnly, Unit⟩ :: ⟨.writable, Fin (n + 1)⟩ :: Γ) α β)
   : Presentation Δ Γ α β :=
   .bind 0 <|
     .own
@@ -490,6 +508,10 @@ def PresentationNode.snoc
           arrangement.rename Renaming.shift)
   | .own component body =>
     .own { LocalState := _, node := component } (body.snoc (fun ref => .there (rename ref)) cell)
+  | .ownText target label editor body =>
+    .ownText target label editor (body.snoc rename cell)
+  | .ownChoice (decidableEq := _) (key := _) target label options selected availability body =>
+    .ownChoice target label options selected availability (body.snoc rename cell)
   | .bind initial body => .bind initial (body.snoc (fun ref => .there (rename ref)) cell)
 
 def PresentationNode.group
@@ -507,6 +529,9 @@ def PresentationNode.group
       ((fun label layouts => #v[.group (some label) .plain layouts.toList]) <$>
         label.rename rename <*> arrangement)
   | .own component body => .own component (body.group (fun ref => .there (rename ref)) label)
+  | .ownText target label' editor body => .ownText target label' editor (body.group rename label)
+  | .ownChoice (decidableEq := _) (key := _) target label' options selected availability body =>
+    .ownChoice target label' options selected availability (body.group rename label)
   | .bind initial body => .bind initial (body.group (fun ref => .there (rename ref)) label)
 
 abbrev Columns.nil {Γ : Context} {α : Type} : Columns Γ α :=

@@ -33,7 +33,6 @@ private def choose (state : State) (option : String) : IO State := do
   let options := match (← control state "Currency").input with
     | .choice (options := options) .. => options
     | .field ..
-    | .lookup ..
     | .action
     | .hostWidget .. => []
   let some chosen := options.find? (·.label == option)

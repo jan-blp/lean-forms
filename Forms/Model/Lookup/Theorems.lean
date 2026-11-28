@@ -17,29 +17,6 @@ open Lean
 
 namespace LookupResults
 
-theorem choose_spec
-  {Key Details : Type}
-  [ToJson Key]
-  {results : LookupResults Key Details}
-  {availability : LookupCandidate Key Details → OptionAvailability}
-  {key : LookupKey}
-  {reference : Reference Key}
-  (chosen : results.choose availability key = .ok reference)
-  : ∃ candidate ∈ results.found,
-      candidate.reference = reference ∧ candidate.wireKey = key ∧ availability candidate = .enabled := by
-  cases found : results.found.find? (fun candidate => decide (candidate.wireKey = key)) with
-  | none => simp [choose, found] at chosen
-  | some candidate =>
-    cases available : availability candidate with
-    | disabled reason => simp [choose, found, available] at chosen
-    | enabled =>
-      have reference_eq : candidate.reference = reference := by
-        simpa [choose, found, available] using chosen
-      exact ⟨candidate, List.mem_of_find?_eq_some found, reference_eq,
-        of_decide_eq_true (List.find?_some
-          (p := fun (candidate : LookupCandidate Key Details) => decide (candidate.wireKey = key)) found),
-        available⟩
-
 variable
   {Key Details : Type}
   [ToJson Key]

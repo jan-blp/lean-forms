@@ -16,7 +16,6 @@ private def actionArgument (input : Display.Editor) : Json :=
   | .field (.text .uuid _ _) _ => toJson "123E4567-E89B-12D3-A456-426614174000"
   | .field (.checkbox value) _ => toJson (!value)
   | .action => Json.null
-  | .lookup .. => Json.mkObj [("lookup", toJson (LookupInput.search "a"))]
   | .hostWidget "swatchPicker" _ => Json.mkObj [("hostWidget", Json.mkObj [("id", "green")])]
   | .hostWidget .. => Json.null
   | .choice selected options _ => toJson ((options.find? (·.value != selected)).map (·.value) |>.getD selected)

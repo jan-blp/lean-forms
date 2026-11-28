@@ -20,7 +20,6 @@ private def argument : Display.Editor → Option Input
   | .choice selected options .tabs =>
     let values := options.map (·.value)
     some (.text (values.getD ((values.idxOf selected + 1) % values.length.max 1) selected))
-  | .lookup .. => some (.lookup (.search "x"))
   | .action => none
   | .hostWidget .. => none
 

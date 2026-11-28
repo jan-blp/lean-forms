@@ -263,53 +263,37 @@ export function Choices(
   );
 }
 
-function foundOptions(search: FormsReact.Search | null): FormsReact.SelectableOption[] {
-  return search !== null && typeof search.results === 'object' && 'found' in search.results
-    ? search.results.found.options : [];
-}
-
-function SearchNote({ search, label }: { search: FormsReact.Search; label: string }) {
-  const { results } = search;
-  if (results === 'loading') return <p className="lookup-note" role="status">Searching…</p>;
-  if ('failed' in results) {
-    return <p className="lookup-note validation-error">Could not search: {results.failed.message}</p>;
-  }
-  if (results.found.more) return <p className="lookup-note">Keep typing to narrow the list.</p>;
-  if (results.found.options.length === 0) return <p className="lookup-note">No matches. Choose a listed {label.toLowerCase()}.</p>;
-  return null;
-}
-
-export function Lookup({ name, label, picked, search, disabled, errors, onChange }: FormsReact.Lookup) {
+/** React keeps the open state and the typed text; the search box gets `''` back on close. */
+export function Combobox({ search, choice, picked, note }: FormsReact.Combobox) {
   const form = useLeanForm();
   const feedback = useId();
   const list = useId();
+  const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState<string | null>(null);
   const [active, setActive] = useState(0);
-  const current = typed === null || typed === search?.text;
-  const options = current ? foundOptions(search) : [];
+  const disabled = search.disabled || choice.disabled;
+  const errors = [...search.errors, ...choice.errors];
+  const current = typed === null || typed === search.value;
+  const options = current ? choice.options : [];
   const optionKeys = JSON.stringify(options.map(option => [option.value, option.disabledReason]));
   const firstEnabled = options.findIndex(option => option.disabledReason === null);
   const activeIndex = options[active]?.disabledReason === null ? active : firstEnabled;
   useEffect(() => setActive(firstEnabled), [optionKeys, firstEnabled]);
-  const send = (command: FormsReact.LookupInput) => form.run(onChange, { lookup: command });
   // An effect, not a timer set in the handler, so a remount (e.g. StrictMode's) re-arms it.
   useEffect(() => {
     if (current) return;
-    const timer = window.setTimeout(() => send({ search: { text: typed } }), typingPause);
+    const timer = window.setTimeout(() => form.run(search.onCommit, typed), typingPause);
     return () => window.clearTimeout(timer);
   }, [typed, current]);
+  const close = () => {
+    setOpen(false);
+    setTyped(null);
+    if (search.value !== '') form.run(search.onCommit, '');
+  };
   const choose = (option: FormsReact.SelectableOption) => {
     if (disabled || option.disabledReason !== null) return;
-    setTyped(null);
-    send({ choose: { key: option.value } });
-  };
-  const clear = () => {
-    setTyped(null);
-    send('clear');
-  };
-  const close = () => {
-    setTyped(null);
-    if (search !== null) send('close');
+    form.run(choice.onChange, option.value);
+    close();
   };
   const optionId = (index: number) => `${list}-${index}`;
   const move = (direction: -1 | 1) => {
@@ -323,8 +307,8 @@ export function Lookup({ name, label, picked, search, disabled, errors, onChange
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      if (search === null) send({ search: { text: typed ?? '' } });
-      else move(1);
+      if (open) move(1);
+      else setOpen(true);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       move(-1);
@@ -332,32 +316,36 @@ export function Lookup({ name, label, picked, search, disabled, errors, onChange
       event.preventDefault();
       const option = options[activeIndex];
       if (option) choose(option);
-    } else if (event.key === 'Escape' && (search !== null || typed !== null)) {
+    } else if (event.key === 'Escape' && open) {
       event.preventDefault();
       close();
     }
   };
-  const open = search !== null;
+  const register = (element: HTMLInputElement | null) => {
+    form.registerTarget(search.name, element);
+    form.registerTarget(choice.name, element);
+  };
   return (
-    <div className="editor lookup">
-      <label>{label}<input ref={element => form.registerTarget(name, element)} type="text"
+    <div className="editor combobox">
+      <label>{choice.label}<input ref={register} type="text"
         role="combobox" aria-expanded={open} aria-controls={list} aria-autocomplete="list"
         aria-activedescendant={open && options[activeIndex] ? optionId(activeIndex) : undefined}
         autoComplete="off" spellCheck={false} disabled={disabled}
-        value={typed ?? search?.text ?? picked?.label ?? ''}
+        value={open ? typed ?? search.value : picked ?? ''}
         placeholder={picked === null ? 'Type to search' : undefined}
         {...described(errors, feedback)}
         onFocus={event => {
           event.currentTarget.select();
-          if (search === null) send({ search: { text: '' } });
+          setOpen(true);
         }}
-        onChange={event => setTyped(event.currentTarget.value)}
+        onChange={event => {
+          setTyped(event.currentTarget.value);
+          setOpen(true);
+        }}
         onKeyDown={keyDown}
         onBlur={close} /></label>
-      {picked !== null && !disabled &&
-        <button type="button" className="clear" onClick={clear}>Clear</button>}
-      {open && <div className="lookup-results">
-        <ul id={list} role="listbox" aria-label={label}>
+      {open && <div className="combobox-results">
+        <ul id={list} role="listbox" aria-label={choice.label}>
           {options.map((option, index) =>
             <li key={option.value} id={optionId(index)} role="option"
               aria-label={option.label}
@@ -368,13 +356,13 @@ export function Lookup({ name, label, picked, search, disabled, errors, onChange
               onMouseEnter={() => { if (option.disabledReason === null) setActive(index); }}
               onClick={() => choose(option)}>{option.label}
               {option.disabledReason !== null &&
-                <span id={`${optionId(index)}-reason`} className="lookup-disabled-reason">
+                <span id={`${optionId(index)}-reason`} className="combobox-disabled-reason">
                   {option.disabledReason}
                 </span>}
             </li>)}
         </ul>
-        {current ? <SearchNote search={search} label={label} />
-          : <p className="lookup-note" role="status">Searching…</p>}
+        {current ? <div className="combobox-note"><Children components={note} /></div>
+          : <p className="combobox-note" role="status">Searching…</p>}
       </div>}
       <Feedback id={feedback} errors={errors} />
     </div>
@@ -505,7 +493,7 @@ export const defaultComponents: Components = {
   checkbox: Checkbox,
   choice: Choice,
   choices: Choices,
-  lookup: Lookup,
+  combobox: Combobox,
   output: Output,
   button: Button,
   tabBar: TabBar,
