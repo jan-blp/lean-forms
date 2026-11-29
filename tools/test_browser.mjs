@@ -668,11 +668,21 @@ try {
     key('Escape');
     await tick();
     check(partner().value === 'Vic Components', 'Refreshing cleared the saved selection');
+    // Closing searches for "" again; wait until those matches load before submitting.
+    const reloaded = async disabled => {
+      partner().blur();
+      partner().focus();
+      await wait(() => options().find(option => option.getAttribute('aria-label') === 'Vic Components')
+        ?.getAttribute('aria-disabled') === String(disabled));
+      key('Escape');
+      await tick();
+    };
+    await reloaded(true);
     await click('[data-action=submit]');
     await wait(() => status() === 'Blocked after refresh.');
     window.fetch = originalFetch;
     refresh.click();
-    await wait(() => !field('Business partner').textContent.includes('Blocked after refresh.'));
+    await reloaded(false);
     await submit();
     const saved = submitted().partner;
     check(saved.id === 'vic' && Object.keys(saved).sort().join(',') === 'displayText,id',
