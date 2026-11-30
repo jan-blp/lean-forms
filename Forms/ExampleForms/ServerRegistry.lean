@@ -3,6 +3,7 @@ module
 public import Forms.ExampleForms.Registry
 public import Forms.ExampleForms.PaymentMethod.Server
 public import Forms.ExampleForms.Receipts.Server
+public import Forms.ExampleForms.BusinessPartners.Server
 public import Forms.Runtime.ServerForm
 
 @[expose] public section
@@ -19,7 +20,13 @@ def stored : List (String × ServerForm) := [
     form := receipts
     State := Receipts.ServerState
     init := Receipts.ServerState.init
-    store := Receipts.serverCheck })]
+    store := fun state submitted => Receipts.serverCheck state submitted }),
+  ("business-partners", {
+    form := businessPartners
+    State := Unit
+    init := pure ()
+    store := fun () submitted =>
+      MonadExcept.ofExcept (BusinessPartners.serverCheck submitted) })]
 
 def documents : List (String × Viewer.Document) := [
   ("evidence", InvoiceHeader.document)]

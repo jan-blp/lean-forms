@@ -31,6 +31,10 @@ def paymentMethod : RegisteredForm where
   definition := .ofModel PaymentMethod PaymentMethod.form PaymentMethod.initial
   submitUrl := "/api/submit"
 
+def businessPartners : RegisteredForm where
+  definition := .ofModel BusinessPartnerSelection BusinessPartners.form BusinessPartners.initial
+  submitUrl := "/api/submit"
+
 def receipts : RegisteredForm where
   definition := .ofModel Receipts Receipts.form Receipts.initial
   submitUrl := "/api/submit"
@@ -86,9 +90,7 @@ def forms : List (String × RegisteredForm) := [
   ("delivery", {
     definition := .ofModel Delivery Delivery.form Delivery.initial
     submitUrl := "/api/submit" }),
-  ("business-partners", {
-    definition := .ofModel BusinessPartnerSelection BusinessPartners.form BusinessPartners.initial
-    submitUrl := "/api/submit" }),
+  ("business-partners", businessPartners),
   ("private-state", {
     definition := .ofModel PrivateState.Shipment PrivateState.form PrivateState.initial
     submitUrl := "/api/submit" }),

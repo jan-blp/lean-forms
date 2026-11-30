@@ -366,6 +366,7 @@ def keepRejected
         state.stateDrafts.filter (·.control != key) }
   | .press .. => state
 
+/-- Best effort. The server is the source of truth. -/
 def disabledChoices (view : Display.View) : List Model.Diagnostic :=
   view.controls.filterMap fun control => control.input.disabledChoice.map fun message =>
     { kind := .error, message, targets := .locations control.location [] }

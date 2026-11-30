@@ -17,6 +17,13 @@ structure FormDefinition where
   execute : State → ModelForm.Event Raw → Except String (State × ModelForm.Snapshot Raw)
   validate : Raw → Except Feedback.ServerError Unit
 
+def Feedback.ValidationError.ofError
+  {α : Type}
+  {value : α}
+  (error : Model.Error value)
+  : Feedback.ValidationError :=
+  { message := error.message, targets := error.targets.erase }
+
 def FormDefinition.ofModel
   {β : Type}
   (model : Type)
@@ -43,9 +50,7 @@ def FormDefinition.ofModel
     match Model.Validation.validate (model := model) value with
     | .ok _ => .ok ()
     | .error errors =>
-      let errors := errors.map fun error =>
-        ({ message := error.message, targets := error.targets.erase } : Feedback.ValidationError)
-      match errors with
+      match errors.map Feedback.ValidationError.ofError with
       | first :: rest => .error (.validation first rest)
       -- `Validation` may fail without errors.
       | [] => .error (.invalidRequest "The submission is invalid.")

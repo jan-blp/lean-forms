@@ -6,11 +6,19 @@ public import Forms.Runtime.FormDefinition
 namespace Forms.Runtime
 open Lean
 
+def Feedback.ServerError.reject
+  {α : Type}
+  {submitted : α}
+  (first : Model.Error submitted)
+  (rest : List (Model.Error submitted))
+  : Feedback.ServerError :=
+  .validation (.ofError first) (rest.map Feedback.ValidationError.ofError)
+
 structure ServerForm where
   form : RegisteredForm
   State : Type
   init : IO State
-  store : State → form.definition.Raw → IO form.definition.Raw
+  store : State → form.definition.Raw → ExceptT Feedback.ServerError IO form.definition.Raw
 
 def ServerForm.plain (form : RegisteredForm) : ServerForm :=
   { form, State := Unit, init := pure (), store := fun () => pure }

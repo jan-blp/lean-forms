@@ -3,6 +3,7 @@ module
 public import Forms.ExampleForms.Person
 public import Forms.Runtime.ServerForm
 public import Forms.ExampleForms.Receipts.Server
+public import Forms.ExampleForms.ServerRegistry
 public import Tests.FreshId
 
 public section
@@ -23,6 +24,11 @@ example : (ModelForm.validationErrors (model := Receipts) repeated).map (·.targ
     .locations [.field "receipts", .item firstId, .field "number"]
       [[.field "receipts", .item thirdId, .field "number"]]] := by
   decide
+
+private def rejection : Except Feedback.ServerError Json → Option (List Feedback.ValidationError)
+  | .ok _ => none
+  | .error (.invalidRequest _) => none
+  | .error (.validation first rest) => some (first :: rest)
 
 private def submission (fingerprint : String) (value : Person.Raw) : Json :=
   toJson ({ form := "person", fingerprint, value } : Submission Person.Raw)
@@ -58,5 +64,20 @@ def run : IO Unit := do
   check "OnlyNumbersClaimedOutsideTheSubmissionWereAlreadySubmitted"
     (alreadySubmitted submitted == [false] && alreadySubmitted resubmitted == [false] &&
       alreadySubmitted replaced == [true])
+
+  let some partners := serverForms.lookup "business-partners"
+    | throw (IO.userError "FAIL no business-partners server")
+  let state ← partners.init
+  let submitPartner (id : String) := do
+    let value : BusinessPartnerSelection.Raw := { partner := some { id, displayText := id } }
+    let submission : Submission BusinessPartnerSelection.Raw :=
+      { form := "business-partners", fingerprint := "current", value }
+    rejection <$> (partners.submit state "business-partners" "current" (toJson submission)).run
+  let onPartner (message : String) : Feedback.ValidationError :=
+    { message, targets := .locations [.field "partner"] [] }
+  check "StoreRejectsAgainstServerRecords"
+    ((← submitPartner "alpine") == some [onPartner "Account is blocked."] &&
+      (← submitPartner "unknown") == some [onPartner "Choose a listed business partner."] &&
+      (← submitPartner "barcelona") == none)
 
 end Tests.ServerForm
