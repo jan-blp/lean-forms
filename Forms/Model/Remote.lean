@@ -43,6 +43,10 @@ inductive Source (α : Type) where
   | pure (value : α)
   | fetch (request : HttpRequest) (decode : Json → Except String α)
 
+def Source.map {α β : Type} (f : α → β) : Source α → Source β
+  | .pure value => .pure (f value)
+  | .fetch request decode => .fetch request fun json => f <$> decode json
+
 def Source.request? {α : Type} : Source α → Option HttpRequest
   | .pure _ => none
   | .fetch request _ => some request

@@ -17,7 +17,7 @@ private def argument : Display.Editor → Option Input
   | .field (.checkbox value) _ => some (.boolean !value)
   | .field (.choices selected _) _ => some (.texts selected)
   | .choice (selected := selected) (hint := .plain) .. => some (.text selected)
-  | .choice selected options .tabs =>
+  | .choice (selected := selected) (options := options) (hint := .tabs) .. =>
     let values := options.map (·.value)
     some (.text (values.getD ((values.idxOf selected + 1) % values.length.max 1) selected))
   | .action => none

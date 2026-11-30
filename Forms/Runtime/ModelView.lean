@@ -393,6 +393,8 @@ def evaluateSelect
   (options : Computation Γ α (SelectOptions ChoiceKey β))
   (selected : β → ChoiceKey)
   (availability : Computation Γ α (SelectOption ChoiceKey β → OptionAvailability))
+  (check : SelectOptions ChoiceKey β → (SelectOption ChoiceKey β → OptionAvailability) →
+    ChoiceKey → SelectionCheck)
   (value : α)
   (env : Env Γ)
   (ambient : Ambient)
@@ -412,12 +414,13 @@ def evaluateSelect
          label := option.label
          disabledReason := match availability option with
            | .enabled => none
-           | .disabled reason => some reason } } : Display.ChoiceInput)
+           | .disabled reason => some reason }
+       check := check options availability selected } : Display.ChoiceInput)
   { output := ()
     locals := ()
     view := { control with
       messages := control.messages ++
-        (control.input.editor.disabledChoice.map ({ kind := .error, text := · })).toList }
+        (control.input.check.error.map ({ kind := .error, text := · })).toList }
     requests := []
     pending := []
     apply := fun route trigger => do
@@ -614,9 +617,10 @@ def evaluateNode
         | (_ + 1) :: _, .react
         | (_ + 1) :: _, .resume .. => absent }
   | .select (decidableEq := _) (key := _) written label options selected availability hint =>
-    (evaluateSelect written label options selected availability value env ambient target location
-      disabled).mapView fun control _ =>
-        .control (control.erase fun input => .choice input.selected input.options hint)
+    (evaluateSelect written label options selected availability SelectOptions.check value env
+      ambient target location disabled).mapView fun control _ =>
+        .control (control.erase fun input =>
+          .choice input.selected input.options input.check hint)
   | .output computation =>
     { output := computation.eval value env
       locals := ()
@@ -770,9 +774,10 @@ def evaluatePresentation
       | _, .there view => presentations view
     beside control <| evaluatePresentation body value env ambient locals (target.child 1) location
       disabled presentations
-  | .ownChoice (decidableEq := _) (key := _) written label options selected availability body =>
-    let control := evaluateSelect written label options selected availability value env ambient
-      (target.child 0) location disabled
+  | .ownChoice (decidableEq := _) (key := _) written label options selected availability check
+      body =>
+    let control := evaluateSelect written label options selected availability
+      (fun _ _ _ => check.eval value env) value env ambient (target.child 0) location disabled
     let presentations : Presentations (.control .choice :: Δ) := fun {shape} view =>
       match shape, view with
       | _, .here => control.view

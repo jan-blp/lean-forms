@@ -5,6 +5,7 @@ public import Forms.Model.Diagnostic
 public import Forms.Model.Evidence
 public import Forms.Model.Format
 public import Forms.Model.Component.Layout
+public import Forms.Model.Lookup
 
 @[expose] public section
 
@@ -54,14 +55,17 @@ inductive Value where
 inductive Editor where
   | field (value : Value) (evidence : Evidence)
   /-- `selected` is the active option's `value`, or empty when no option matches. -/
-  | choice (selected : String) (options : List SelectableOption) (hint : Model.ChoiceHint)
+  | choice (selected : String)
+      (options : List SelectableOption)
+      (check : Model.SelectionCheck)
+      (hint : Model.ChoiceHint)
   /-- A button; its argument is ignored. -/
   | action
   | hostWidget (contract : String) (input : Lean.Json)
   deriving BEq
 
-def Editor.disabledChoice : Editor → Option String
-  | .choice selected options _ => (options.find? (·.value == selected)).bind (·.disabledReason)
+def Editor.blockedChoice : Editor → Option String
+  | .choice (check := check) .. => check.blocking
   | .field ..
   | .action
   | .hostWidget .. => none
@@ -95,13 +99,14 @@ structure ChoiceInput where
   /-- The active option's `value`, or empty when no option matches. -/
   selected : String
   options : List SelectableOption
+  check : Model.SelectionCheck
   deriving DecidableEq
 
 def TextInput.editor (input : TextInput) : Editor :=
   .field (.text input.kind input.value input.commit) .unsupported
 
 def ChoiceInput.editor (input : ChoiceInput) : Editor :=
-  .choice input.selected input.options .plain
+  .choice input.selected input.options input.check .plain
 
 def ControlOf.erase
   {Input : Type}

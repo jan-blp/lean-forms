@@ -94,4 +94,16 @@ def SelectOptions.choose
     | .enabled => .ok option
     | .disabled reason => .error (.disabled reason)
 
+/-- A select lists every option, so the chosen one is checked by its own availability. -/
+def SelectOptions.check
+  {Key α : Type}
+  [DecidableEq Key]
+  (options : SelectOptions Key α)
+  (availability : SelectOption Key α → OptionAvailability)
+  (key : Key)
+  : SelectionCheck :=
+  match options.options.find? (fun option => decide (option.key = key)) with
+  | none => .settled .enabled
+  | some option => .settled (availability option)
+
 end Forms.Model

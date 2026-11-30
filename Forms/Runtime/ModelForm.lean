@@ -366,8 +366,8 @@ def keepRejected
         state.stateDrafts.filter (·.control != key) }
   | .press .. => state
 
-def disabledChoices (view : Display.View) : List Model.Diagnostic :=
-  view.controls.filterMap fun control => control.input.disabledChoice.map fun message =>
+def blockedChoices (view : Display.View) : List Model.Diagnostic :=
+  view.controls.filterMap fun control => control.input.blockedChoice.map fun message =>
     { kind := .error, message, targets := .locations control.location [] }
 
 def submit
@@ -382,13 +382,13 @@ def submit
   else
   let errors := state.validationDiagnostics
   let state := refresh form { state with serverFeedback := none }
-  let disabled := disabledChoices state.evaluation.view
-  if errors.isEmpty && state.draftDiagnostics.isEmpty && disabled.isEmpty then
+  let blocked := blockedChoices state.evaluation.view
+  if errors.isEmpty && state.draftDiagnostics.isEmpty && blocked.isEmpty then
     { state with
       ui := { state.ui with pending := true, notice := .info "Submitting…" }
       outbox := state.outbox ++ [.submit] }
   else
-    let diagnostics := state.draftDiagnostics.map (·.diagnostic) ++ disabled ++ errors
+    let diagnostics := state.draftDiagnostics.map (·.diagnostic) ++ blocked ++ errors
     let focus := state.evaluation.view.resolveFirst (diagnostics.map (·.locations))
     { state with
       ui := state.ui.announce (Model.Diagnostic.summary diagnostics) true
@@ -404,14 +404,14 @@ theorem submit_calling
   unfold submit
   split <;> simp_all [Interaction.State.announce]
 
-theorem submit_disabledChoice
+theorem submit_blockedChoice
   {Γ : Model.Context}
   {α β : Type}
   {form : Model.Component Γ α β}
   (state : State form)
   (fresh : Effect.submit ∉ state.outbox)
   (submitted : Effect.submit ∈ (submit state).outbox)
-  : ∀ control ∈ (submit state).evaluation.view.controls, control.input.disabledChoice = none := by
+  : ∀ control ∈ (submit state).evaluation.view.controls, control.input.blockedChoice = none := by
   have keeps : (refresh form { state with serverFeedback := none }).outbox = state.outbox := by
     unfold refresh
     simp only
@@ -427,10 +427,10 @@ theorem submit_disabledChoice
   simp only [ite_eq_right pending, ite_eq_right calling] at submitted shown
   generalize refresh form { state with serverFeedback := none } = refreshed at keeps submitted shown
   by_cases clean : (state.validationDiagnostics.isEmpty && refreshed.draftDiagnostics.isEmpty &&
-      (disabledChoices refreshed.evaluation.view).isEmpty) = true
+      (blockedChoices refreshed.evaluation.view).isEmpty) = true
   · simp only [ite_eq_left clean] at shown
     simp only [Bool.and_eq_true, List.isEmpty_iff] at clean
-    simp only [disabledChoices, List.filterMap_eq_nil_iff, Option.map_eq_none_iff] at clean
+    simp only [blockedChoices, List.filterMap_eq_nil_iff, Option.map_eq_none_iff] at clean
     exact clean.2 control shown
   · rw [ite_eq_right clean] at submitted
     simp [keeps, fresh] at submitted

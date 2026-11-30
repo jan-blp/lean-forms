@@ -73,9 +73,10 @@ def PresentationNode.rename
   | .own component body => .own (component.rename rename) (body.rename rename.lift)
   | .ownText target label editor body =>
     .ownText (target.rename rename) (label.rename rename) editor (body.rename rename)
-  | .ownChoice (decidableEq := _) (key := _) target label options selected availability body =>
+  | .ownChoice (decidableEq := _) (key := _) target label options selected availability check
+      body =>
     .ownChoice (target.rename rename) (label.rename rename) (options.rename rename) selected
-      (availability.rename rename) (body.rename rename)
+      (availability.rename rename) (check.rename rename) (body.rename rename)
   | .bind initial body => .bind initial (body.rename rename.lift)
 
 end

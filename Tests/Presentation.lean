@@ -182,7 +182,7 @@ def run : IO Unit := do
   check "TabBarShowsTheActiveTab"
     (bar.input == .choice "1" [
       { value := "0", label := "First pane", disabledReason := none },
-      { value := "1", label := "Second pane", disabledReason := none }] .tabs)
+      { value := "1", label := "Second pane", disabledReason := none }] (.settled .enabled) .tabs)
   check "TabBarRejectsMissingTabs" (!((tabs.applyKey bar.key (some (.text "2")) 0).run' supply).toBool)
   let tabLabels {n : Nat} (labels : Vector String n) :=
     (SelectOptions.tabs labels).options.map SelectOption.label

@@ -146,8 +146,8 @@ def Display.Control.toReact (pending : Bool) (c : Control) : FormsReact.Componen
       errors := Model.Message.errors c.messages
       evidence := evidence.toReact
       onChange := .apply name }
-  | .choice selected options hint =>
-    let input : ControlOf ChoiceInput := { c with input := { selected, options } }
+  | .choice selected options check hint =>
+    let input : ControlOf ChoiceInput := { c with input := { selected, options, check } }
     let choice := input.choiceProps pending
     match hint with
     | .plain => .choice choice

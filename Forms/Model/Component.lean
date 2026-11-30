@@ -395,10 +395,11 @@ abbrev Presentation.ownChoice
   (options : Computation Γ α (SelectOptions Key β))
   (selected : β → Key)
   (availability : Computation Γ α (SelectOption Key β → OptionAvailability))
+  (check : Computation Γ α SelectionCheck)
   (body : Presentation (.control .choice :: Δ) Γ α γ views)
   : Presentation Δ Γ α γ views :=
   { LocalState := body.LocalState
-    node := .ownChoice target label options selected availability body.node }
+    node := .ownChoice target label options selected availability check body.node }
 
 abbrev Presentation.bind
   {Δ : ViewContext}
@@ -510,8 +511,9 @@ def PresentationNode.snoc
     .own { LocalState := _, node := component } (body.snoc (fun ref => .there (rename ref)) cell)
   | .ownText target label editor body =>
     .ownText target label editor (body.snoc rename cell)
-  | .ownChoice (decidableEq := _) (key := _) target label options selected availability body =>
-    .ownChoice target label options selected availability (body.snoc rename cell)
+  | .ownChoice (decidableEq := _) (key := _) target label options selected availability check
+      body =>
+    .ownChoice target label options selected availability check (body.snoc rename cell)
   | .bind initial body => .bind initial (body.snoc (fun ref => .there (rename ref)) cell)
 
 def PresentationNode.group
@@ -530,8 +532,9 @@ def PresentationNode.group
         label.rename rename <*> arrangement)
   | .own component body => .own component (body.group (fun ref => .there (rename ref)) label)
   | .ownText target label' editor body => .ownText target label' editor (body.group rename label)
-  | .ownChoice (decidableEq := _) (key := _) target label' options selected availability body =>
-    .ownChoice target label' options selected availability (body.group rename label)
+  | .ownChoice (decidableEq := _) (key := _) target label' options selected availability check
+      body =>
+    .ownChoice target label' options selected availability check (body.group rename label)
   | .bind initial body => .bind initial (body.group (fun ref => .there (rename ref)) label)
 
 abbrev Columns.nil {Γ : Context} {α : Type} : Columns Γ α :=

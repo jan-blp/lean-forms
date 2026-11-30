@@ -310,9 +310,9 @@ def definedTabs : Component [] Nat Nat := named%
 
 example : parenthesizedTabs = definedTabs := rfl
 
-def displayTabs : Display.Editor := named% .choice "0" [] .tabs
+def displayTabs : Display.Editor := named% .choice "0" [] (.settled .enabled) .tabs
 
-example : displayTabs = Display.Editor.choice "0" [] .tabs := rfl
+example : displayTabs = Display.Editor.choice "0" [] (.settled .enabled) .tabs := rfl
 
 def hygienic : Component [] Nat Nat := named%
   state% count := (10 : Nat);

@@ -22,6 +22,8 @@ structure BusinessPartnerData where
 
 endpoints BusinessPartnersEndpoint where
   | search : String → LookupResults String BusinessPartnerData at "/api/business-partners"
+  | candidate : String → LookupCandidate String BusinessPartnerData
+      at "/api/business-partners/candidate"
 
 structure BusinessPartnerSelection where
   partner : Option (Reference String)
@@ -37,8 +39,11 @@ def availability (candidate : LookupCandidate String BusinessPartnerData) : Opti
 def form : Component [] BusinessPartnerSelection.Raw :=
   .group "Business partners" [
     .lookup path[BusinessPartnerSelection.Field.partner] "Business partner"
-      (.const (Api.source BusinessPartnersEndpoint.search)) (.const availability),
-    .button "Refresh partners" (.invalidate (.const (Api.scope BusinessPartnersEndpoint.search)))]
+      (.const (Api.source BusinessPartnersEndpoint.search))
+      (.checked (.const (Api.source BusinessPartnersEndpoint.candidate)) (.const availability)),
+    .button "Refresh partners"
+      (.invalidate (.const (Api.scope BusinessPartnersEndpoint.search)) *
+        .invalidate (.const (Api.scope BusinessPartnersEndpoint.candidate)))]
 
 def initial : BusinessPartnerSelection.Raw := { partner := none }
 
@@ -71,6 +76,7 @@ instance (text : String) : DecidablePred (mentions text) :=
 def serve : HttpRequest → Option Json :=
   Api.serve (endpoint := BusinessPartnersEndpoint) fun
     | .search, (text : String) => (LookupResults.select candidates (mentions text) 5).toOption
+    | .candidate, (id : String) => candidates.find? (·.reference.id == id)
 
 end BusinessPartners
 end Forms.ExampleForms

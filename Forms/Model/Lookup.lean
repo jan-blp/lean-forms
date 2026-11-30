@@ -65,6 +65,24 @@ inductive OptionAvailability where
 def OptionAvailability.always {α : Type} (_option : α) : OptionAvailability :=
   .enabled
 
+inductive SelectionCheck where
+  | settled (availability : OptionAvailability)
+  | checking
+  | failed (message : String)
+  deriving DecidableEq, Repr
+
+/-- What the control shows; waiting for a check is not an error. -/
+def SelectionCheck.error : SelectionCheck → Option String
+  | .settled .enabled => none
+  | .settled (.disabled reason) => some reason
+  | .checking => none
+  | .failed message => some s!"Could not check the selection: {message}"
+
+def SelectionCheck.blocking : SelectionCheck → Option String
+  | .checking => some "Checking the selection…"
+  | check@(.settled _)
+  | check@(.failed _) => check.error
+
 /-- `more` when the server left some matches out. -/
 structure LookupResults (Key Details : Type) [ToJson Key] where
   found : List (LookupCandidate Key Details)

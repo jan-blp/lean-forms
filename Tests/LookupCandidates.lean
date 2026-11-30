@@ -56,6 +56,20 @@ private def settle (state : State) : IO State :=
     | .call _
     | .focus _ => pure state
 
+private def blockedBy (state : State) : IO (Option String) := do
+  let submitted ← execute state .submit
+  if submitted.outbox.any (· == .submit) then return none
+  match submitted.ui.notice with
+  | .error message => return some message
+  | .info message => throw (IO.userError s!"FAIL submit neither sent nor refused: {message}")
+
+private def answer
+  (state : State)
+  (request : HttpRequest)
+  (response : Except String Json)
+  : IO State := do
+  execute state (.loaded (← pendingFetch state request) response)
+
 structure Restricted where
   partner : Option (Reference String)
   locked : Bool
@@ -66,10 +80,11 @@ private def restrictedForm : Component [] Restricted.Raw :=
     .field path[Restricted.Field.locked] "Locked" .checkbox,
     .lookup path[Restricted.Field.partner] "Business partner"
       (.const (Api.source BusinessPartnersEndpoint.search))
-      { inputs := inputs[path[Restricted.Field.locked]]
-        run := fun locked candidate =>
-          if locked then .disabled "Selection is locked."
-          else BusinessPartners.availability candidate }]
+      (.checked (.const (Api.source BusinessPartnersEndpoint.candidate))
+        { inputs := inputs[path[Restricted.Field.locked]]
+          run := fun locked candidate =>
+            if locked then .disabled "Selection is locked."
+            else BusinessPartners.availability candidate })]
 
 def run : IO Unit := do
   let results ← IO.ofExcept
@@ -113,6 +128,33 @@ def run : IO Unit := do
   let byVat ← settle (← type chosen "VAT-400")
   let byVat ← choose byVat "vic"
   check "CandidateSearchUsesTypedPayload" (byVat.value.partner.map (·.id) == some "vic")
+  let barcelona := Api.request BusinessPartnersEndpoint.candidate "barcelona"
+  let picked ← choose found "barcelona"
+  check "CandidateCheckBlocksWhileLoading"
+    ((← partner picked).choice.input.check == .checking &&
+      (← blockedBy picked) == some "Checking the selection…")
+  check "CandidateCheckedChoiceSubmits" ((← blockedBy (← settle picked)) == none)
+  let narrowed ← type picked "alp"
+  let narrowed ← answer narrowed (Api.request BusinessPartnersEndpoint.search "alp")
+    ((BusinessPartners.serve (Api.request BusinessPartnersEndpoint.search "alp")).elim
+      (.error "Not found.") .ok)
+  let some office := BusinessPartners.candidates.find? (·.reference.id == "barcelona")
+    | throw (IO.userError "FAIL missing barcelona")
+  let meanwhile ← answer narrowed barcelona
+    (.ok (toJson { office with details := { office.details with status := .blocked "Blocked." } }))
+  check "CandidateCheckBlocksUnlistedDisabledChoice"
+    ((← partner meanwhile).options == ["Alpine Supplies"] &&
+      (← blockedBy meanwhile) == some "Blocked." &&
+      (← partner meanwhile).choice.messages.any (·.text == "Blocked."))
+  let offline ← answer picked barcelona (.error "offline")
+  check "CandidateCheckFailureBlocks"
+    ((← blockedBy offline) == some "Could not check the selection: offline")
+  let some vic := BusinessPartners.candidates.find? (·.reference.id == "vic")
+    | throw (IO.userError "FAIL missing vic")
+  let swapped ← answer picked barcelona (.ok (toJson vic))
+  check "CandidateCheckRejectsAnotherCandidate"
+    ((← blockedBy swapped) ==
+      some "Could not check the selection: The server returned another candidate.")
   let unmatched ← settle (← type found "nothing matches this")
   let stale ← choose unmatched "barcelona"
   check "CandidateUnlistedChoiceRejected" ((snapshot stale).ui.rejection.isSome)

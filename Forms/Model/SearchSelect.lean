@@ -128,6 +128,47 @@ def SearchChoices.note
     else if results.found.isEmpty then some s!"No matches. Choose a listed {label.toLower}."
     else none
 
+/-- How a lookup decides which candidates can be chosen. `checked` also fetches the chosen
+candidate by id, since the loaded matches may not include it. -/
+inductive LookupAvailability (Γ : Context) (α Key Details : Type) where
+  | always
+  | checked (resolve : Computation Γ α (Key → Source (LookupCandidate Key Details)))
+      (available : Computation Γ α (LookupCandidate Key Details → OptionAvailability))
+
+def LookupAvailability.available
+  {Γ : Context}
+  {α Key Details : Type}
+  : LookupAvailability Γ α Key Details →
+    Computation Γ α (LookupCandidate Key Details → OptionAvailability)
+  | .always => .const OptionAvailability.always
+  | .checked (available := available) .. => available
+
+def LookupAvailability.chosen
+  {Γ : Context}
+  {α Key Details : Type}
+  (path : Path α (Option (Reference Key)))
+  : LookupAvailability Γ α Key Details →
+    Computation Γ α (Source (Option (LookupCandidate Key Details)))
+  | .always => .const (.pure none)
+  | .checked (resolve := resolve) .. =>
+    (fun resolve chosen => match chosen with
+      | none => .pure none
+      | some reference => (resolve reference.id).map some)
+      <$> resolve <*> { inputs := inputs[path], run := id }
+
+def SearchChoices.check
+  {Key Details : Type}
+  [ToJson Key]
+  (available : LookupCandidate Key Details → OptionAvailability)
+  (chosen : Option (Reference Key))
+  : Status (Option (LookupCandidate Key Details)) → SelectionCheck
+  | .loading => .checking
+  | .failed message => .failed message
+  | .ready none => .settled .enabled
+  | .ready (some candidate) =>
+    if chosen.map Reference.wireKey = some candidate.wireKey then .settled (available candidate)
+    else .failed "The server returned another candidate."
+
 /-- Searches as the user types and chooses among the matches, drawn as one combobox. -/
 def Component.searchSelect
   {Γ : Context}
@@ -138,40 +179,47 @@ def Component.searchSelect
   (path : Path α (Option (Reference Key)))
   (label : Computation Γ α String)
   (search : Computation Γ α ((searchText : String) → Source (LookupResults Key Details)))
-  (availability : Computation Γ α (LookupCandidate Key Details → OptionAvailability))
+  (availability : LookupAvailability Γ α Key Details)
   : Component Γ α :=
   let searched : Renaming Γ (⟨.readOnly, Status (LookupResults Key Details)⟩ ::
       ⟨.writable, String⟩ :: Γ) := fun ref => .there (.there ref)
-  let status : Computation (⟨.readOnly, Status (LookupResults Key Details)⟩ ::
-      ⟨.writable, String⟩ :: Γ) α (Status (LookupResults Key Details)) :=
-    { inputs := inputs[.ui .here], run := id }
+  let checked : Renaming Γ (⟨.readOnly, Status (Option (LookupCandidate Key Details))⟩ ::
+      ⟨.readOnly, Status (LookupResults Key Details)⟩ :: ⟨.writable, String⟩ :: Γ) :=
+    fun ref => .there (searched ref)
+  let status : Computation (⟨.readOnly, Status (Option (LookupCandidate Key Details))⟩ ::
+      ⟨.readOnly, Status (LookupResults Key Details)⟩ :: ⟨.writable, String⟩ :: Γ) α
+      (Status (LookupResults Key Details)) :=
+    { inputs := inputs[.ui (.there .here)], run := id }
+  let available := availability.available.rename checked
   .present <|
     .bind "" <|
       .own (Component.loadStatus
           (search.rename Renaming.shift <*> { inputs := inputs[.ui .here], run := id })) <|
         .ownText (.var (.there .here)) (label.rename searched) (.whileTyping (.formatted .plain)) <|
-          .ownChoice (.path path) (label.rename searched)
-            { inputs := inputs[.ui .here]
-              run := fun status => (SearchChoices.of (SearchChoices.found status)).options }
-            (Option.map Reference.wireKey)
-            ((fun available status =>
-                SearchChoices.availability (SearchChoices.found status) available)
-              <$> availability.rename searched <*> status) <|
-            .own (Component.computed (.const "")
-                ((fun label status => (SearchChoices.note label status).getD "")
-                  <$> label.rename searched <*> status)) <|
-              .own (Component.visibleWhen { inputs := inputs[path], run := Option.isSome }
-                  (.button "Clear" (Action.write path (.const none)))) <|
-                .arrange
-                  ((fun label status chosen => .group none .plain [
-                      .combobox (.there (.there (.there .here))) (.there (.there .here))
-                        (chosen.map (·.displayText))
-                        ((SearchChoices.note label status).toList.map fun _ =>
-                          .place (.there .here)),
-                      .place .here])
-                    <$> label.rename (fun ref => .there (.there (searched ref)))
-                    <*> status.rename (fun ref => .there (.there ref))
-                    <*> { inputs := inputs[path], run := id })
+          .own (Component.loadStatus ((availability.chosen path).rename searched)) <|
+            .ownChoice (.path path) (label.rename checked)
+              ((fun status => (SearchChoices.of (SearchChoices.found status)).options) <$> status)
+              (Option.map Reference.wireKey)
+              ((fun available status =>
+                  SearchChoices.availability (SearchChoices.found status) available)
+                <$> available <*> status)
+              (SearchChoices.check <$> available <*> { inputs := inputs[path], run := id }
+                <*> { inputs := inputs[.ui .here], run := id }) <|
+              .own (Component.computed (.const "")
+                  ((fun label status => (SearchChoices.note label status).getD "")
+                    <$> label.rename checked <*> status)) <|
+                .own (Component.visibleWhen { inputs := inputs[path], run := Option.isSome }
+                    (.button "Clear" (Action.write path (.const none)))) <|
+                  .arrange
+                    ((fun label status chosen => .group none .plain [
+                        .combobox (.there (.there (.there (.there .here)))) (.there (.there .here))
+                          (chosen.map (·.displayText))
+                          ((SearchChoices.note label status).toList.map fun _ =>
+                            .place (.there .here)),
+                        .place .here])
+                      <$> label.rename (fun ref => .there (.there (checked ref)))
+                      <*> status.rename (fun ref => .there (.there ref))
+                      <*> { inputs := inputs[path], run := id })
 
 abbrev Component.lookup
   {Γ : Context}
@@ -182,7 +230,7 @@ abbrev Component.lookup
   (path : Path α (Option (Reference Key)))
   (label : Computation Γ α String)
   (search : Computation Γ α ((searchText : String) → Source (LookupResults Key Details)))
-  (availability : Computation Γ α (LookupCandidate Key Details → OptionAvailability))
+  (availability : LookupAvailability Γ α Key Details)
   : Component Γ α :=
   .searchSelect path label search availability
 

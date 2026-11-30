@@ -250,6 +250,7 @@ inductive PresentationNode
       (options : Computation Γ α (SelectOptions Key β))
       (selected : β → Key)
       (availability : Computation Γ α (SelectOption Key β → OptionAvailability))
+      (check : Computation Γ α SelectionCheck)
       (body : PresentationNode (.control .choice :: Δ) Γ α bodyState γ views)
       : PresentationNode Δ Γ α bodyState γ views
   | bind {Δ : ViewContext}

@@ -640,15 +640,17 @@ try {
     await wait(() => options()[0]?.textContent === 'Vic Components');
     options()[0].click();
     await tick();
-    // Simulate changed server data for the same search request.
+    // Simulate changed server data for the same requests.
     const originalFetch = window.fetch;
     let refreshedRequests = 0;
     window.fetch = async (...args) => {
       const response = await originalFetch(...args);
-      if (!String(args[0]).endsWith('/api/business-partners')) return response;
-      refreshedRequests++;
+      const url = String(args[0]);
+      const searched = url.endsWith('/api/business-partners');
+      if (!searched && !url.endsWith('/api/business-partners/candidate')) return response;
+      if (searched) refreshedRequests++;
       const body = await response.json();
-      for (const candidate of body.found) {
+      for (const candidate of searched ? body.found : [body]) {
         if (candidate.reference.id === 'vic') {
           candidate.details.status = { blocked: { reason: 'Blocked after refresh.' } };
         }
@@ -668,21 +670,14 @@ try {
     key('Escape');
     await tick();
     check(partner().value === 'Vic Components', 'Refreshing cleared the saved selection');
-    // Closing searches for "" again; wait until those matches load before submitting.
-    const reloaded = async disabled => {
-      partner().blur();
-      partner().focus();
-      await wait(() => options().find(option => option.getAttribute('aria-label') === 'Vic Components')
-        ?.getAttribute('aria-disabled') === String(disabled));
-      key('Escape');
-      await tick();
-    };
-    await reloaded(true);
+    const blocked = () => field('Business partner').querySelector('.feedback')?.textContent
+      .includes('Blocked after refresh.') === true;
+    await wait(blocked);
     await click('[data-action=submit]');
     await wait(() => status() === 'Blocked after refresh.');
     window.fetch = originalFetch;
     refresh.click();
-    await reloaded(false);
+    await wait(() => !blocked());
     await submit();
     const saved = submitted().partner;
     check(saved.id === 'vic' && Object.keys(saved).sort().join(',') === 'displayText,id',

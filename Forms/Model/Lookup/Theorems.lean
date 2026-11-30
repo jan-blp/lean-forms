@@ -81,4 +81,13 @@ theorem select_more_omitted
   next repeated => cases selected
 
 end LookupResults
+theorem SelectionCheck.blocking_eq_none
+  (check : SelectionCheck)
+  : check.blocking = none ↔ check = .settled .enabled := by
+  cases check with
+  | settled availability =>
+    cases availability <;> simp [SelectionCheck.blocking, SelectionCheck.error]
+  | checking => simp [SelectionCheck.blocking]
+  | failed message => simp [SelectionCheck.blocking, SelectionCheck.error]
+
 end Forms.Model
