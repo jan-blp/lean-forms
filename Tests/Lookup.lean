@@ -55,7 +55,8 @@ private def choose
   let choice := (← combobox state label).choice
   execute state (.apply choice.key (some (.text (Combobox.wire reference))))
 
-private def countries (text : String) : HttpRequest := Api.request DeliveryEndpoint.countries text
+private def countries (text : String) : HttpRequest :=
+  Api.request DeliveryEndpoint.countries ({ text := Delivery.searchText text } : CountrySearch)
 
 private def germany : Reference Country := ⟨.germany, "Germany"⟩
 
@@ -123,7 +124,7 @@ def run : IO Unit := do
     (← combobox again "Country").options == ["Germany", "France", "Netherlands", "Switzerland"])
   check "LookupDependencyInRequest"
     (fetches chosen ==
-      [Api.request DeliveryEndpoint.cities ({ country := .germany, text := "" } : CitySearch)])
+      [Api.request DeliveryEndpoint.cities ({ country := .germany, text := none } : CitySearch)])
   let cities ← settle chosen
   check "LookupDependentMatches"
     ((← combobox cities "City").options == ["Berlin", "Hamburg", "Munich"])

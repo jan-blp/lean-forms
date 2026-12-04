@@ -35,7 +35,7 @@ private def submission (fingerprint : String) (value : Person.Raw) : Json :=
 
 def run : IO Unit := do
   let server : ServerForm := {
-    form := { definition := .ofModel Person Person.form Person.initial, submitUrl := "/api/submit" }
+    form := { definition := .ofModel Person Person.form Person.initial, submitUrl := uri!"/api/submit" }
     State := IO.Ref Nat
     init := IO.mkRef 0
     store := fun stores (value : Person.Raw) => do

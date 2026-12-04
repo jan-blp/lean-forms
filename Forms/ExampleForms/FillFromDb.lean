@@ -22,7 +22,7 @@ structure Account where
   deriving ToJson, FromJson
 
 endpoints AccountEndpoint where
-  | account : AccountQuery → Account at "/api/account"
+  | account : AccountQuery → Account at POST "/api/account"
 
 def form : Component [] Payee.Raw := named%
   state% failure := (none : Option String);

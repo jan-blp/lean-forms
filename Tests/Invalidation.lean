@@ -13,8 +13,8 @@ private def check (name : String) (ok : Bool) : IO Unit := do
   IO.println s!"PASS {name}"
 
 endpoints Endpoint where
-  | search : String → Nat at "/api/counts"
-  | other : Nat at "/api/other"
+  | search : String → Nat at POST "/api/counts"
+  | other : Nat at POST "/api/other"
 
 instance : DecidableEq (Api.signature Endpoint.search).Output := inferInstanceAs (DecidableEq Nat)
 instance : DecidableEq (Api.signature Endpoint.other).Output := inferInstanceAs (DecidableEq Nat)

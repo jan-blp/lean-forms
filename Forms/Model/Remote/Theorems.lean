@@ -12,7 +12,6 @@ theorem Api.scope_contains_request
   (named : endpoint)
   (input : (Api.signature named).Input)
   : (Api.scope named).contains (Api.request named input) = true := by
-  simp [Api.scope, Api.request, RequestScope.contains]
-  rfl
+  simp [Api.scope, Api.request, RequestScope.contains, Api.path_matches]
 
 end Forms.Model

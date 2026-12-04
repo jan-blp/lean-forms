@@ -3,6 +3,7 @@ module
 import Tests.FormModel
 import Tests.DerivingNames
 import Tests.FinEnum
+import Tests.UriEscaped
 import Tests.LocalBind
 import Tests.Context
 import Tests.Sugar
@@ -51,6 +52,7 @@ public def main : IO Unit := do
   Tests.Dependencies.run
   Tests.InputProtocol.run
   Tests.Wire.run
+  Tests.UriEscaped.run
   Tests.ControlKeys.run
   Tests.FormsReact.run
   Tests.Invocation.run

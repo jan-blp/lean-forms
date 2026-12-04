@@ -26,7 +26,7 @@ structure Quote where
   deriving DecidableEq, ToJson, FromJson
 
 endpoints RateEndpoint where
-  | rates : List Quote at "/api/rates"
+  | rates : List Quote at POST "/api/rates"
 
 def form : Component [] Transfer.Raw := named%
   observe% rates := .loadStatus (data := List Quote) (.const (Api.source RateEndpoint.rates ()));

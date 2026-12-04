@@ -130,19 +130,27 @@ def Application.readBody
   app.logger.write (TrafficLog.request label (some (TrafficLog.json body)))
   return .ok body
 
+/-- `target` is the path with its query. -/
 def Application.call
   (app : Application)
-  (label path : String)
+  (label target : String)
   (request : Request Body.Stream)
   : Async (Response Body.Full) := do
   let respond := respond app.logger label
-  if request.line.method != .post then
-    app.logger.write (TrafficLog.request label)
-    return ← respond .notFound (.text "Not found")
-  match ← app.readBody label request with
-  | .error response => return response
-  | .ok body =>
-    match app.api { method := .post, url := path, body := some body } with
+  let (method, body) ← match request.line.method with
+    | .get =>
+      app.logger.write (TrafficLog.request label)
+      pure (Model.HttpMethod.get, none)
+    | .post => match ← app.readBody label request with
+      | .error response => return response
+      | .ok body => pure (Model.HttpMethod.post, some body)
+    | _ =>
+      app.logger.write (TrafficLog.request label)
+      return ← respond .notFound (.text "Not found")
+  match Model.UriEscapedPath.ofString? target with
+  | none => respond .notFound (.text "Not found")
+  | some url =>
+    match app.api { method, url, body } with
     | some json => respond .ok (.json json)
     | none => respond .notFound (.text "Not found")
 
@@ -172,7 +180,7 @@ instance : Server.Handler Application where
     let respond := respond app.logger label
     let path := toString request.line.uri.path
     let some route := Route.ofPath path
-      | app.call label path request
+      | app.call label (toString request.line.uri) request
     if request.line.method != route.method then
       app.logger.write (TrafficLog.request label)
       let response ← respond .methodNotAllowed (.text "Method not allowed")

@@ -94,7 +94,7 @@ def run : IO Unit := do
     ((← partner found).choice.input.options.map (·.disabledReason) ==
       [some "Account is blocked.", none, some "Account is closed.", none,
         some "Account is blocked."])
-  let wire := (snapshot found).toWire "business-partners" "test" "/api/submit"
+  let wire := (snapshot found).toWire "business-partners" "test" uri!"/api/submit"
   check "CandidatePayloadNotSentToReact" (!(toJson wire.view).compress.contains "VAT-200")
   let rejected ← choose found "alpine"
   check "CandidateForgedDisabledChoiceRejected"

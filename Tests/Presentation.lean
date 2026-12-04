@@ -98,7 +98,7 @@ private partial def order : Display.View → List String
   | .marker _ => []
   | .hidden => []
 
-def request : HttpRequest := { method := .get, url := "/hidden-value", body := none }
+def request : HttpRequest := { method := .get, url := uri!"/hidden-value", body := none }
 
 @[expose] def unplaced : Component [] Nat Nat :=
   .present <|

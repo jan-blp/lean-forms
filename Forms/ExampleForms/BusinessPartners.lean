@@ -21,7 +21,7 @@ structure BusinessPartnerData where
   deriving DecidableEq, Repr, ToJson, FromJson
 
 endpoints BusinessPartnersEndpoint where
-  | search : String → LookupResults String BusinessPartnerData at "/api/business-partners"
+  | search : String → LookupResults String BusinessPartnerData at POST "/api/business-partners"
 
 structure BusinessPartnerSelection where
   partner : Option (Reference String)

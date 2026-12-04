@@ -2,6 +2,7 @@ module
 
 public import Lean.Data.Json
 public import FormsReact.Component
+public import Forms.Model.UriEscaped
 
 @[expose] public section
 namespace Forms.Runtime.Wire
@@ -45,7 +46,7 @@ structure HttpHeaders where
   deriving ToJson, FromJson
 
 structure HttpEffect where
-  url : String
+  url : Forms.Model.UriEscapedPath
   method : HttpMethod
   headers : HttpHeaders
   body : Option String

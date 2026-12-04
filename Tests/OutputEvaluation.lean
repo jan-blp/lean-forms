@@ -68,7 +68,7 @@ example : True := by
       inputs := inputs[.ui (Ref.here : InputRef _ Nat)], run := id })
 
 @[expose] def request (count : Nat) : HttpRequest :=
-  { method := .get, url := s!"/count/{count}", body := none }
+  { method := .get, url := uri!"/count/{count}", body := none }
 
 @[expose] def remote : Component [] Nat Nat :=
   .observe counter <|
@@ -263,7 +263,7 @@ def run : IO Unit := do
         (.load {
           inputs := inputs[.ui (Ref.here : InputRef _ String)]
           run := fun description =>
-            .fetch { method := .get, url := s!"/row/{description}", body := none }
+            .fetch { method := .get, url := uri!"/row/{description}", body := none }
               (Lean.fromJson? (α := Nat)) }
           (fun status => .output (.const (match status with
             | .ready value => value
@@ -274,7 +274,7 @@ def run : IO Unit := do
     "" remoteColumns
   let remoteRows := remoteTable.evaluate (Collection.numbered ["one", "two"]) Env.nil
   check "EvaluationColumnRequestsUseEarlierCellOutputs"
-    (remoteRows.requests.map (·.url) == ["/row/one", "/row/two"] && remoteRows.output == [0, 0])
+    (remoteRows.requests.map (toString ·.url) == ["/row/one", "/row/two"] && remoteRows.output == [0, 0])
   let some firstRequest := remoteRows.requests.head? | throw (IO.userError "Missing row request")
   let rowCache := respond {} firstRequest (Lean.toJson (21 : Nat))
   let loadedRows :=

@@ -16,8 +16,8 @@ structure SupplierDetails where
   deriving ToJson, FromJson, DecidableEq
 
 endpoints SupplierEndpoint where
-  | suppliers : List String at "/api/suppliers"
-  | supplier : String → SupplierDetails at "/api/supplier"
+  | suppliers : List String at POST "/api/suppliers"
+  | supplier : String → SupplierDetails at POST "/api/supplier"
 
 def supplierDetails : String → Option SupplierDetails
   | "acme" => some ⟨true⟩
@@ -99,7 +99,7 @@ private def supplier (id : String) : HttpRequest := Api.request SupplierEndpoint
 
 private def suppliers : HttpRequest := Api.request SupplierEndpoint.suppliers ()
 
-private def layoutRequest : HttpRequest := { method := .post, url := "/api/layout", body := none }
+private def layoutRequest : HttpRequest := { method := .post, url := uri!"/api/layout", body := none }
 
 private def nameField : Component [] Person.Raw :=
   .field (path := path[Person.Field.name]) (label := "Name") (editor := .text)
@@ -149,9 +149,27 @@ def run : IO Unit := do
   check "RemoteApiRoundtrip" ([suppliers, supplier "acme"].all fun request =>
     ((Api.parse (endpoint := SupplierEndpoint) request).map fun call => Api.request call.named call.input)
       == some request)
-  check "RemoteApiRejects" ([{ suppliers with method := .get }, { suppliers with url := "/api/missing" },
+  check "RemoteApiRejects" ([{ suppliers with method := .get }, { suppliers with url := uri!"/api/missing" },
     { supplier "acme" with body := some "1" }].all (Api.parse (endpoint := SupplierEndpoint) · |>.isNone))
   check "RemoteUnitUsesCoreCodec" (suppliers.body == some "{}")
+  let cities := Api.request DeliveryEndpoint.cities ({ country := .switzerland, text := some "z ü" } : CitySearch)
+  check "RemotePathParameterRendersInPath"
+    (toString cities.url == "/api/countries/switzerland/cities?text=z%20%C3%BC" &&
+      cities.method == .get && cities.body == none)
+  check "RemotePathParameterRoundtrip"
+    (((Api.parse (endpoint := DeliveryEndpoint) cities).map fun call => Api.request call.named call.input)
+      == some cities)
+  check "RemotePathParameterServes" ((Delivery.serve cities).isSome &&
+    (Delivery.serve { cities with url := uri!"/api/countries/atlantis/cities?text=z" }).isNone &&
+    (Delivery.serve { cities with url := uri!"/api/countries/switzerland/cities?text=a&text=b" }).isNone &&
+    (Delivery.serve { cities with method := .post }).isNone)
+  let allCities := Api.request DeliveryEndpoint.cities ({ country := .italy, text := none } : CitySearch)
+  check "RemoteAbsentQueryParameterIsOmitted" (toString allCities.url == "/api/countries/italy/cities")
+  check "RemoteAbsentQueryParameterRoundtrip"
+    (((Api.parse (endpoint := DeliveryEndpoint) allCities).map fun call => Api.request call.named call.input)
+      == some allCities && (Delivery.serve allCities).isSome)
+  check "RemotePathParameterScope" ((Api.scope DeliveryEndpoint.cities).contains
+    (Api.request DeliveryEndpoint.cities ({ country := .italy, text := none } : CitySearch)))
   let fetch : HttpFetch := { request := supplier "acme", generation := 7 }
   check "RemoteFetchEffectRoundtrip" (match fetchEffect fetch with
     | .fetch id _ => (fetchOfId id).toOption == some fetch

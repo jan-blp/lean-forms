@@ -23,7 +23,8 @@ private partial def tsType (type : Expr) : MetaM TS.Type := do
   let args := type.getAppArgs
   -- Decoding checks the property.
   if fn == ``Subtype then return ← tsType args[0]!
-  if fn == ``String then return .string
+  -- Encoded in JSON as its string.
+  if fn == ``String || fn == `Forms.Model.UriEscapedPath then return .string
   if fn == ``Bool then return .boolean
   if fn == ``Nat || fn == ``Int then return .number
   if fn == ``Json then return .unknown
@@ -72,7 +73,8 @@ private def declaration (name : Name) : MetaM TypeAlias := do
 private partial def collectTypes (type : Expr) (seen : Array Name) : MetaM (Array Name) := do
   let type ← whnfR type
   let fn := type.getAppFn.constName!
-  if [``String, ``Bool, ``Nat, ``Int, ``Json].contains fn then return seen
+  if [``String, `Forms.Model.UriEscapedPath, ``Bool, ``Nat, ``Int, ``Json].contains fn then
+    return seen
   if fn == ``Subtype then return ← collectTypes type.getAppArgs[0]! seen
   if [``Option, ``List, ``Array, ``Prod].contains fn then
     type.getAppArgs.foldlM (fun seen arg => collectTypes arg seen) seen

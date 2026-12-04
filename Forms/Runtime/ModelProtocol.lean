@@ -65,7 +65,8 @@ def ModelForm.Snapshot.toWire
   {α : Type}
   [ToJson α]
   (snapshot : ModelForm.Snapshot α)
-  (formName fingerprint submitUrl : String)
+  (formName fingerprint : String)
+  (submitUrl : Model.UriEscapedPath)
   : Wire.Snapshot :=
   let submission := toJson ({ form := formName, fingerprint, value := snapshot.value } : Submission α)
   let view := snapshot.view.toReactPage snapshot.ui (toJson snapshot.value).pretty
