@@ -1,6 +1,7 @@
 module
 
 public import Forms.Model.Basic
+public import Forms.Model.Edits
 public import Forms.Model.Report
 public meta import Lean.Elab.Deriving.Basic
 public meta import Lean.Elab.Command
@@ -160,7 +161,7 @@ private def emitRecord
   if json then
     emitIn name (← `(command| structure $(global name):ident where
       $fields:structExplicitBinder*
-      deriving Lean.ToJson, Lean.FromJson))
+      deriving DecidableEq, Lean.ToJson, Lean.FromJson))
   else
     emit (← `(command| structure $(global name):ident where
       $fields:structExplicitBinder*))
@@ -247,6 +248,40 @@ private def emitFields
     lawful := $lawful
     key := $keyName))
 
+private def emitRecordEdits
+  (ns raw : Name)
+  (fields : Array (FieldInfo × TermSyntax))
+  : CommandElabM Unit := do
+  let rawType := global raw
+  let stepType := global (raw ++ `Step)
+  let conflictType := global (raw ++ `Conflict)
+  let steps ← fields.mapM fun (f, type) =>
+    `(Parser.Command.ctor|
+      | $(ident f.name):ident (step : Forms.Model.Edits.Step (FormModel.Raw $type)))
+  let conflicts ← fields.mapM fun (f, type) =>
+    `(Parser.Command.ctor|
+      | $(ident f.name):ident (conflict : Forms.Model.Edits.Conflict (FormModel.Raw $type)))
+  emit (← `(command| inductive $stepType:ident where $steps:ctor*))
+  emit (← `(command| inductive $conflictType:ident where $conflicts:ctor*))
+  let step ← fresh `step
+  let inner ← fresh `inner
+  let value ← fresh `value
+  let updated ← fresh `updated
+  let alts ← fields.mapM fun (f, _) => do
+    let pattern ← app (global (raw ++ `Step ++ f.name)) #[inner]
+    alternative #[pattern] (← `(Except.mapError $(global (raw ++ `Conflict ++ f.name))
+      (Except.map (fun $updated:ident => $(global (ns ++ `Field ++ `set ++ f.name)) $updated $value)
+        (Forms.Model.Edits.apply $inner ($(global (raw ++ f.name)) $value)))))
+  let body ← if fields.isEmpty then `(nomatch $step) else matchOn #[step] alts
+  let apply ← fresh `applyStep
+  emit (← `(command| @[expose] def $apply:ident
+    ($step:ident : $stepType) ($value:ident : $rawType) : Except $conflictType $rawType := $body))
+  emit (← `(command| @[expose, reducible] instance $(global (ns ++ `rawEdits)):ident :
+      Forms.Model.Edits $rawType where
+    Step := $stepType
+    Conflict := $conflictType
+    apply := $apply))
+
 private structure ModelInfo where
   name : Name
   record : Bool
@@ -304,6 +339,7 @@ private def emitShapes (model : ModelInfo) : CommandElabM Unit := do
     let rawFields ← fields.mapM fun (f, type) => return (f.name, ← `(FormModel.Raw $type))
     emitRecord (model.payload ctor) rawFields true
     emitFields (model.localNS ctor) (model.payload ctor) fields
+    unless model.enum do emitRecordEdits (model.localNS ctor) (model.payload ctor) fields
     emitRecord (model.parts ctor) (fields.map fun (f, type) => (f.name, type)) false
     let parts ← fresh `parts
     let values ← ctor.data.mapM fun f =>
@@ -385,7 +421,8 @@ private def emitConstructors (model : ModelInfo) : CommandElabM Unit := do
   emitIn model.raw <| ← if model.enum
     then `(command| inductive $raw:ident where $ctors:ctor*
       deriving DecidableEq, Repr, Lean.ToJson, Lean.FromJson)
-    else `(command| inductive $raw:ident where $ctors:ctor* deriving Lean.ToJson, Lean.FromJson)
+    else `(command| inductive $raw:ident where $ctors:ctor*
+      deriving DecidableEq, Lean.ToJson, Lean.FromJson)
   let constructor := global (model.name ++ `Constructor)
   let ctors ← model.constructors.mapM fun ctor =>
     `(Parser.Command.ctor| | $(ident (Name.mkSimple ctor.name.getString!)):ident :
@@ -462,6 +499,80 @@ private def emitConstructors (model : ModelInfo) : CommandElabM Unit := do
     tag_inject := by
       intro payload selected value
       cases selected <;> rfl))
+
+private def emitSumEdits (model : ModelInfo) : CommandElabM Unit := do
+  if model.record then return
+  let raw := global model.raw
+  let instanceName := global (model.name ++ `rawEdits)
+  if model.enum then
+    emit (← `(command| @[expose, reducible] instance $instanceName:ident : Forms.Model.Edits $raw :=
+      Forms.Model.Edits.replace $raw))
+    return
+  let editable := model.constructors.filter (!·.data.isEmpty)
+  let caseStep := global (model.raw ++ `Step ++ `Case)
+  let caseConflict := global (model.raw ++ `Conflict ++ `Case)
+  let stepType := global (model.raw ++ `Step)
+  let conflictType := global (model.raw ++ `Conflict)
+  let caseName (ctor : Constructor) := Name.mkSimple ctor.name.getString!
+  let steps ← editable.mapM fun ctor =>
+    `(Parser.Command.ctor| | $(ident (caseName ctor)):ident
+      (step : Forms.Model.Edits.Step $(global (model.payload ctor))))
+  let conflicts ← editable.mapM fun ctor =>
+    `(Parser.Command.ctor| | $(ident (caseName ctor)):ident
+      (conflict : Forms.Model.Edits.Conflict $(global (model.payload ctor))))
+  emit (← `(command| inductive $caseStep:ident where $steps:ctor*))
+  emit (← `(command| inductive $caseConflict:ident where $conflicts:ctor*))
+  emit (← `(command| inductive $stepType:ident where
+    | $(ident `switch):ident (old new : $raw)
+    | $(ident `edit):ident (step : $caseStep)))
+  emit (← `(command| inductive $conflictType:ident where
+    | $(ident `mismatch):ident (mismatch : Forms.Model.Edits.Mismatch $raw)
+    | $(ident `sameConstructor):ident
+    | $(ident `inactive):ident (found : $(global model.tagType))
+    | $(ident `inner):ident (conflict : $caseConflict)))
+  let step ← fresh `step
+  let inner ← fresh `inner
+  let value ← fresh `value
+  let payload ← fresh `payload
+  let other ← fresh `other
+  let conflict ← fresh `conflict
+  let updated ← fresh `updated
+  let alts ← editable.mapM fun ctor => do
+    let edited ← `(Except.mapError
+      (fun $conflict:ident => $(global (model.raw ++ `Conflict ++ `inner))
+        ($(global (model.raw ++ `Conflict ++ `Case ++ caseName ctor)) $conflict))
+      (Except.map (fun $updated:ident => $(← model.wrap ctor updated))
+        (Forms.Model.Edits.apply $inner $payload)))
+    let mut cases := #[← alternative #[← model.wrap ctor payload] edited]
+    if model.constructors.size > 1 then
+      cases := cases.push (← alternative #[other] (← `(Except.error
+        ($(global (model.raw ++ `Conflict ++ `inactive))
+          (Forms.Model.Constructors.tag (α := $raw) $other)))))
+    alternative #[← app (global (model.raw ++ `Step ++ `Case ++ caseName ctor)) #[inner]]
+      (← matchOn #[value] cases)
+  let applyCase ← fresh `applyCase
+  emit (← `(command| @[expose] def $applyCase:ident
+    ($step:ident : $caseStep) ($value:ident : $raw) : Except $conflictType $raw :=
+      $(← matchOn #[step] alts)))
+  let old ← fresh `old
+  let new ← fresh `new
+  let apply ← fresh `applyStep
+  emit (← `(command| @[expose] def $apply:ident ($step:ident : $stepType) ($value:ident : $raw) :
+      Except $conflictType $raw :=
+    match $step:ident with
+    | $(global (model.raw ++ `Step ++ `switch)) $old $new =>
+      if $value = $old then
+        if Forms.Model.Constructors.tag (α := $raw) $old = Forms.Model.Constructors.tag (α := $raw) $new then
+          Except.error $(global (model.raw ++ `Conflict ++ `sameConstructor))
+        else Except.ok $new
+      else Except.error ($(global (model.raw ++ `Conflict ++ `mismatch))
+        (Forms.Model.Edits.Mismatch.mk $old $value))
+    | $(global (model.raw ++ `Step ++ `edit)) $inner => $applyCase $inner $value))
+  emit (← `(command| @[expose, reducible] instance $instanceName:ident :
+      Forms.Model.Edits $raw where
+    Step := $stepType
+    Conflict := $conflictType
+    apply := $apply))
 
 private def emitErasure (model : ModelInfo) : CommandElabM Unit := do
   let value ← fresh `value
@@ -694,6 +805,7 @@ private def deriveOne (name : Name) : CommandElabM Unit := do
         let model := { name, record, constructors : ModelInfo }
         emitShapes model
         emitting "constructors" (emitConstructors model)
+        emitting "edits" (emitSumEdits model)
         emitting "erasure" (emitErasure model)
         emitting "always valid" (emitAlwaysValid model)
         emitting "constraints" (emitConstraints model)

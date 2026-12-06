@@ -136,6 +136,17 @@ inductive RawConstructor where
 
 #reject_model RawConstructor with "RawConstructor.Raw"
 
+structure StepField where
+  Step : String
+
+#reject_model StepField with "StepField.Raw.Step"
+
+inductive ConflictConstructor where
+  | Conflict (value : String)
+  | other
+
+#reject_model ConflictConstructor with "ConflictConstructor.Raw.Conflict"
+
 structure ProofField where
   value : String
   holds : True

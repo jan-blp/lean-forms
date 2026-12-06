@@ -1,6 +1,7 @@
 module
 
 public import Forms.Model.Basic
+public import Forms.Model.Edits
 
 @[expose] public section
 namespace Forms.Model
@@ -11,6 +12,11 @@ structure ReadOnly (α : Type) where
   deriving BEq, DecidableEq, Repr
 
 @[reducible] instance {α : Type} : FormModel (ReadOnly α) := ⟨ReadOnly α, id⟩
+
+@[reducible] instance {α : Type} : Edits (ReadOnly α) where
+  Step := Empty
+  Conflict := Empty
+  apply step _ := step.elim
 
 instance {α : Type} : Validation (ReadOnly α) := ⟨fun value => .ok ⟨value, rfl⟩⟩
 

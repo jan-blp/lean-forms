@@ -1,5 +1,6 @@
 module
 
+public import Forms.Model.Edits
 public import Forms.Model.Report
 
 @[expose] public section
@@ -15,6 +16,8 @@ structure Evidence where
 @[reducible] instance : FormModel Evidence where
   Raw := Evidence
   erase := id
+
+@[reducible] instance : Edits Evidence := Edits.replace Evidence
 
 instance : Validation Evidence where
   validate value := .ok ⟨value, rfl⟩
