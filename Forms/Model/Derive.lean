@@ -160,7 +160,7 @@ private def emitRecord
   if json then
     emitIn name (← `(command| structure $(global name):ident where
       $fields:structExplicitBinder*
-      deriving Lean.ToJson, Lean.FromJson))
+      deriving DecidableEq, Lean.ToJson, Lean.FromJson))
   else
     emit (← `(command| structure $(global name):ident where
       $fields:structExplicitBinder*))
@@ -385,7 +385,8 @@ private def emitConstructors (model : ModelInfo) : CommandElabM Unit := do
   emitIn model.raw <| ← if model.enum
     then `(command| inductive $raw:ident where $ctors:ctor*
       deriving DecidableEq, Repr, Lean.ToJson, Lean.FromJson)
-    else `(command| inductive $raw:ident where $ctors:ctor* deriving Lean.ToJson, Lean.FromJson)
+    else `(command| inductive $raw:ident where $ctors:ctor*
+      deriving DecidableEq, Lean.ToJson, Lean.FromJson)
   let constructor := global (model.name ++ `Constructor)
   let ctors ← model.constructors.mapM fun ctor =>
     `(Parser.Command.ctor| | $(ident (Name.mkSimple ctor.name.getString!)):ident :

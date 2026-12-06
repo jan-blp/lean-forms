@@ -15,13 +15,6 @@ theorem id_of_find?
   : item.id = id := by
   simpa using List.find?_some found
 
-theorem not_mem_ids_of_find?
-  {id : Uuid}
-  {collection : Collection β}
-  (absent : collection.find? id = none)
-  : id ∉ collection.ids := by
-  simpa [find?, ids] using absent
-
 theorem find?_setValue
   {id : Uuid}
   {collection : Collection β}
@@ -76,5 +69,16 @@ theorem erase_append
   ext1
   simp only [ids, List.mem_map, not_exists, not_and] at fresh
   simpa [erase, append, List.filter_eq_self] using fresh
+
+theorem find?_append
+  (id : Uuid)
+  (value : β)
+  (collection : Collection β)
+  (fresh : id ∉ collection.ids)
+  : (collection.append id value fresh).find? id = some { id, value } := by
+  simp only [ids, List.mem_map, not_exists, not_and] at fresh
+  have absent : collection.entries.find? (·.id == id) = none :=
+    List.find?_eq_none.mpr (by simpa using fresh)
+  simp [find?, append, List.find?_append, absent]
 
 end Forms.Model.Collection

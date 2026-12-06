@@ -383,6 +383,9 @@ example (path : Forms.Model.Path Person.Raw String) (first second : String) (raw
 
 example (raw : Person.Raw) (valid : Validated Person raw) : Person.erase valid.val = raw := valid.property
 
+example : DecidableEq Person.Raw := inferInstance
+example : DecidableEq Delivery.Raw := inferInstance
+
 structure Parameterized (α : Type) where
   value : α
 

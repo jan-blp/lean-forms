@@ -64,57 +64,68 @@ def replace (α : Type) [DecidableEq α] : Edits α :=
 @[reducible] instance : Edits Std.Time.PlainDate := replace Std.Time.PlainDate
 @[reducible] instance : Edits Uuid := replace Uuid
 
+-- TODO: `clear` and `CollectionStep.delete` carry the whole old value; send a hash on the wire
 inductive OptionStep (α : Type) [Edits α] where
   | fill (value : α)
-  | clear
+  | clear (old : α)
   | edit (change : Edit α)
 
-inductive OptionConflict (ε : Type) where
+inductive OptionConflict (α ε : Type) where
   | present
   | absent
+  | mismatch (mismatch : Mismatch α)
   | inner (conflict : ε)
   deriving DecidableEq, Repr
 
 def OptionStep.apply
     {α : Type}
-    [Edits α] :
-    OptionStep α → Option α → Except (OptionConflict (Conflict α)) (Option α)
+    [Edits α]
+    [DecidableEq α] :
+    OptionStep α → Option α → Except (OptionConflict α (Conflict α)) (Option α)
   | .fill value, none => .ok (some value)
   | .fill _, some _ => .error .present
-  | .clear, some _ => .ok none
-  | .clear, none => .error .absent
+  | .clear old, some value =>
+    if value = old then .ok none else .error (.mismatch { expected := old, found := value })
+  | .clear _, none => .error .absent
   | .edit change, some value => (Edits.apply change value).map some |>.mapError .inner
   | .edit _, none => .error .absent
 
-@[reducible] instance {α : Type} [Edits α] : Edits (Option α) := free (OptionStep.apply (α := α))
+@[reducible] instance {α : Type} [Edits α] [DecidableEq α] : Edits (Option α) :=
+  free (OptionStep.apply (α := α))
 
 inductive CollectionStep (β : Type) [Edits β] where
   | insert (item : Item β)
-  | delete (id : Uuid)
+  | delete (item : Item β)
   | modify (id : Uuid) (change : Edit β)
 
-inductive CollectionConflict (ε : Type) where
+inductive CollectionConflict (β ε : Type) where
   | duplicate (id : Uuid)
   | missing (id : Uuid)
+  | mismatch (id : Uuid) (mismatch : Mismatch β)
   | item (id : Uuid) (conflict : ε)
   deriving DecidableEq, Repr
 
 def CollectionStep.apply
     {β : Type}
-    [Edits β] :
-    CollectionStep β → Collection β → Except (CollectionConflict (Conflict β)) (Collection β)
+    [Edits β]
+    [DecidableEq β] :
+    CollectionStep β → Collection β → Except (CollectionConflict β (Conflict β)) (Collection β)
   | .insert item, collection =>
     if used : item.id ∈ collection.ids then .error (.duplicate item.id)
     else .ok (collection.append item.id item.value used)
-  | .delete id, collection =>
-    if id ∈ collection.ids then .ok (collection.erase id) else .error (.missing id)
+  | .delete item, collection =>
+    match collection.find? item.id with
+    | none => .error (.missing item.id)
+    | some current =>
+      if current.value = item.value then .ok (collection.erase item.id)
+      else .error (.mismatch item.id { expected := item.value, found := current.value })
   | .modify id change, collection =>
     match collection.find? id with
     | none => .error (.missing id)
     | some item =>
       (Edits.apply change item.value).map (collection.setValue id) |>.mapError (.item id)
 
-@[reducible] instance {β : Type} [Edits β] : Edits (Collection β) :=
+@[reducible] instance {β : Type} [Edits β] [DecidableEq β] : Edits (Collection β) :=
   free (CollectionStep.apply (β := β))
 
 end Edits

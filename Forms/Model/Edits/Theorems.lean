@@ -26,7 +26,7 @@ theorem replace_chain
 
 section Collection
 
-variable {β : Type} [Edits β]
+variable {β : Type} [Edits β] [DecidableEq β]
 
 theorem modify_mul_modify
     (id : Uuid)
@@ -50,30 +50,25 @@ theorem modify_mul_delete
     (id : Uuid)
     (change : Edit β)
     (collection : Collection β)
-    (fits :
-      ∀ item, collection.find? id = some item →
-        ∃ value, Edits.apply change item.value = .ok value) :
-    Edits.apply (FreeMonoid.of (.modify id change) * FreeMonoid.of (.delete id)) collection =
-      Edits.apply (FreeMonoid.of (.delete id)) collection := by
-  rw [Edits.apply_mul, apply_of, apply_of]
-  cases found : collection.find? id with
-  | none =>
-    simp [CollectionStep.apply, found, Collection.not_mem_ids_of_find? found, bind, Except.bind]
-  | some item =>
-    obtain ⟨value, changed⟩ := fits item found
-    simp [CollectionStep.apply, found, changed, Except.map, Except.mapError, bind, Except.bind,
-      Collection.ids_setValue, Collection.erase_setValue]
+    (item : Item β)
+    (value : β)
+    (found : collection.find? id = some item)
+    (changed : Edits.apply change item.value = .ok value) :
+    Edits.apply (FreeMonoid.of (.modify id change) * FreeMonoid.of (.delete { id, value }))
+      collection =
+      Edits.apply (FreeMonoid.of (.delete { id, value := item.value })) collection := by
+  rw [Edits.apply_mul, apply_of, apply_of, apply_of]
+  simp [CollectionStep.apply, found, changed, Except.map, Except.mapError, bind, Except.bind,
+    Collection.find?_setValue value found, Collection.erase_setValue]
 
 theorem insert_mul_delete
     (item : Item β)
     (collection : Collection β)
     (fresh : item.id ∉ collection.ids) :
-    Edits.apply (FreeMonoid.of (.insert item) * FreeMonoid.of (.delete item.id)) collection =
+    Edits.apply (FreeMonoid.of (.insert item) * FreeMonoid.of (.delete item)) collection =
       .ok collection := by
   rw [Edits.apply_mul, apply_of, apply_of]
-  have inserted : item.id ∈ (collection.append item.id item.value fresh).ids := by
-    simp [Collection.ids, Collection.append]
-  simp only [CollectionStep.apply, fresh, inserted, ↓reduceDIte, ↓reduceIte, bind, Except.bind,
+  simp [CollectionStep.apply, fresh, bind, Except.bind, Collection.find?_append,
     Collection.erase_append]
 
 end Collection
