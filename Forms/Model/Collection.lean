@@ -118,6 +118,27 @@ def append
   entries := collection.entries ++ [{ id, value }]
   nodup := by simpa [List.nodup_append, ids, collection.nodup] using fresh
 
+def find? (id : Uuid) (collection : Collection β) : Option (Item β) :=
+  collection.entries.find? (·.id == id)
+
+def erase (id : Uuid) (collection : Collection β) : Collection β where
+  entries := collection.entries.filter (·.id != id)
+  nodup := collection.nodup.sublist (List.filter_sublist.map _)
+
+def setValueIf (id : Uuid) (value : β) (item : Item β) : Item β :=
+  if item.id = id then { item with value } else item
+
+theorem id_setValueIf
+  (id : Uuid)
+  (value : β)
+  (item : Item β)
+  : (setValueIf id value item).id = item.id := by
+  unfold setValueIf
+  split <;> rfl
+
+def setValue (id : Uuid) (value : β) (collection : Collection β) : Collection β :=
+  collection.mapEntries (setValueIf id value) (id_setValueIf id value)
+
 /-- Example data with the ids `Uuid.ofNat 1`, `Uuid.ofNat 2`, … -/
 def numbered
   (values : List β)
