@@ -1,36 +1,42 @@
 module
 
 public import Forms.Model.Collection
-public import Mathlib.Algebra.FreeMonoid.Basic
+public import Mathlib.Algebra.Group.Defs
 
 @[expose] public section
 namespace Forms.Model
 
 class Edits (α : Type) where
-  Edit : Type
+  Step : Type
   Conflict : Type
-  [monoid : Monoid Edit]
-  apply : Edit → α → Except Conflict α
-  apply_one : ∀ x, apply 1 x = .ok x
-  apply_mul : ∀ e f x, apply (e * f) x = apply e x >>= apply f
+  apply : Step → α → Except Conflict α
 
-attribute [reducible] Edits.Edit Edits.Conflict
-attribute [instance_reducible] Edits.monoid
-attribute [instance] Edits.monoid
+attribute [reducible] Edits.Step Edits.Conflict
 
 namespace Edits
 
-@[reducible]
-def free
-    {α Step Conflict : Type}
-    (step : Step → α → Except Conflict α) :
-    Edits α where
-  Edit := FreeMonoid Step
-  Conflict := Conflict
-  apply edit x := edit.toList.foldlM (fun x s => step s x) x
-  apply_one _ := rfl
-  apply_mul e f x := by
-    simp only [FreeMonoid.toList_mul, List.foldlM_append]
+structure Edit (α : Type) [Edits α] where
+  steps : List (Step α)
+
+namespace Edit
+
+variable {α : Type} [Edits α]
+
+def of (step : Step α) : Edit α where
+  steps := [step]
+
+instance : Monoid (Edit α) where
+  one := { steps := [] }
+  mul first second := { steps := first.steps ++ second.steps }
+  mul_assoc first second third :=
+    congrArg Edit.mk (List.append_assoc first.steps second.steps third.steps)
+  one_mul _ := rfl
+  mul_one edit := congrArg Edit.mk (List.append_nil edit.steps)
+
+def apply (edit : Edit α) (value : α) : Except (Conflict α) α :=
+  edit.steps.foldlM (fun value step => Edits.apply step value) value
+
+end Edit
 
 structure Replace (α : Type) where
   old : α
@@ -51,8 +57,10 @@ def Replace.apply
   if value = step.old then .ok step.new else .error { expected := step.old, found := value }
 
 @[reducible]
-def replace (α : Type) [DecidableEq α] : Edits α :=
-  free (Replace.apply (α := α))
+def replace (α : Type) [DecidableEq α] : Edits α where
+  Step := Replace α
+  Conflict := Mismatch α
+  apply := Replace.apply
 
 @[reducible] instance : Edits String := replace String
 @[reducible] instance : Edits Bool := replace Bool
@@ -68,7 +76,7 @@ def replace (α : Type) [DecidableEq α] : Edits α :=
 inductive OptionStep (α : Type) [Edits α] where
   | fill (value : α)
   | clear (old : α)
-  | edit (change : Edit α)
+  | edit (step : Step α)
 
 inductive OptionConflict (α ε : Type) where
   | present
@@ -87,16 +95,18 @@ def OptionStep.apply
   | .clear old, some value =>
     if value = old then .ok none else .error (.mismatch { expected := old, found := value })
   | .clear _, none => .error .absent
-  | .edit change, some value => (Edits.apply change value).map some |>.mapError .inner
+  | .edit step, some value => (Edits.apply step value).map some |>.mapError .inner
   | .edit _, none => .error .absent
 
-@[reducible] instance {α : Type} [Edits α] [DecidableEq α] : Edits (Option α) :=
-  free (OptionStep.apply (α := α))
+@[reducible] instance {α : Type} [Edits α] [DecidableEq α] : Edits (Option α) where
+  Step := OptionStep α
+  Conflict := OptionConflict α (Conflict α)
+  apply := OptionStep.apply
 
 inductive CollectionStep (β : Type) [Edits β] where
   | insert (item : Item β)
   | delete (item : Item β)
-  | modify (id : Uuid) (change : Edit β)
+  | modify (id : Uuid) (step : Step β)
 
 inductive CollectionConflict (β ε : Type) where
   | duplicate (id : Uuid)
@@ -119,14 +129,16 @@ def CollectionStep.apply
     | some current =>
       if current.value = item.value then .ok (collection.erase item.id)
       else .error (.mismatch item.id { expected := item.value, found := current.value })
-  | .modify id change, collection =>
+  | .modify id step, collection =>
     match collection.find? id with
     | none => .error (.missing id)
     | some item =>
-      (Edits.apply change item.value).map (collection.setValue id) |>.mapError (.item id)
+      (Edits.apply step item.value).map (collection.setValue id) |>.mapError (.item id)
 
-@[reducible] instance {β : Type} [Edits β] [DecidableEq β] : Edits (Collection β) :=
-  free (CollectionStep.apply (β := β))
+@[reducible] instance {β : Type} [Edits β] [DecidableEq β] : Edits (Collection β) where
+  Step := CollectionStep β
+  Conflict := CollectionConflict β (Conflict β)
+  apply := CollectionStep.apply
 
 end Edits
 
