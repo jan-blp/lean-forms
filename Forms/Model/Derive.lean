@@ -527,6 +527,7 @@ private def emitSumEdits (model : ModelInfo) : CommandElabM Unit := do
     | $(ident `edit):ident (step : $caseStep)))
   emit (← `(command| inductive $conflictType:ident where
     | $(ident `mismatch):ident (mismatch : Forms.Model.Edits.Mismatch $raw)
+    | $(ident `sameConstructor):ident
     | $(ident `inactive):ident (found : $(global model.tagType))
     | $(ident `inner):ident (conflict : $caseConflict)))
   let step ← fresh `step
@@ -560,7 +561,10 @@ private def emitSumEdits (model : ModelInfo) : CommandElabM Unit := do
       Except $conflictType $raw :=
     match $step:ident with
     | $(global (model.raw ++ `Step ++ `switch)) $old $new =>
-      if $value = $old then Except.ok $new
+      if $value = $old then
+        if Forms.Model.Constructors.tag (α := $raw) $old = Forms.Model.Constructors.tag (α := $raw) $new then
+          Except.error $(global (model.raw ++ `Conflict ++ `sameConstructor))
+        else Except.ok $new
       else Except.error ($(global (model.raw ++ `Conflict ++ `mismatch))
         (Forms.Model.Edits.Mismatch.mk $old $value))
     | $(global (model.raw ++ `Step ++ `edit)) $inner => $applyCase $inner $value))

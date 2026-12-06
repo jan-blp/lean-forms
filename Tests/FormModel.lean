@@ -1,6 +1,7 @@
 module
 
 public import Forms.Model.Derive
+public import Forms.Model.ReadOnly
 public import Tests.FreshId
 meta import Forms.Model.Path.Theorems
 
@@ -426,6 +427,17 @@ example :
     (Edit.of (.switch (.campus { age := 19 }) .pickup) : Edit Delivery.Raw).apply
       (.campus { age := 20 }) =
     .error (.mismatch { expected := .campus { age := 19 }, found := .campus { age := 20 } }) :=
+  rfl
+
+inductive DeliveryStatus where
+  | pending
+  | assigned (routeId : ReadOnly Nat)
+  deriving FormModel
+
+example :
+    (Edit.of (.switch (.assigned { routeId := ⟨1⟩ }) (.assigned { routeId := ⟨2⟩ })) :
+      Edit DeliveryStatus.Raw).apply (.assigned { routeId := ⟨1⟩ }) =
+    .error .sameConstructor :=
   rfl
 
 example : (Edit.of { old := .yes, new := .no } : Edit Choice.Raw).apply .yes = .ok .no :=
