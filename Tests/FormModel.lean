@@ -386,6 +386,56 @@ example (raw : Person.Raw) (valid : Validated Person raw) : Person.erase valid.v
 example : DecidableEq Person.Raw := inferInstance
 example : DecidableEq Delivery.Raw := inferInstance
 
+section Edits
+
+open Forms.Model.Edits
+
+def editedPerson : Person.Raw :=
+  { address := { street := "Lambda Lane" }, age := 20, subscribed := false }
+
+example : (Edit.of (.age { old := 20, new := 21 }) : Edit Person.Raw).apply editedPerson =
+    .ok { editedPerson with age := 21 } :=
+  rfl
+
+example :
+    (Edit.of (.address (.street { old := "Lambda Lane", new := "Campus" })) : Edit Person.Raw).apply
+      editedPerson =
+    .ok { editedPerson with address := { street := "Campus" } } :=
+  rfl
+
+example : (Edit.of (.age { old := 30, new := 31 }) : Edit Person.Raw).apply editedPerson =
+    .error (.age { expected := 30, found := 20 }) :=
+  rfl
+
+example : (Edit.of (.switch .pickup (.campus { age := 19 })) : Edit Delivery.Raw).apply .pickup =
+    .ok (.campus { age := 19 }) :=
+  rfl
+
+example :
+    (Edit.of (.edit (.campus (.age { old := 19, new := 20 }))) : Edit Delivery.Raw).apply
+      (.campus { age := 19 }) =
+    .ok (.campus { age := 20 }) :=
+  rfl
+
+example :
+    (Edit.of (.edit (.campus (.age { old := 19, new := 20 }))) : Edit Delivery.Raw).apply .pickup =
+    .error (.inactive .pickup) :=
+  rfl
+
+example :
+    (Edit.of (.switch (.campus { age := 19 }) .pickup) : Edit Delivery.Raw).apply
+      (.campus { age := 20 }) =
+    .error (.mismatch { expected := .campus { age := 19 }, found := .campus { age := 20 } }) :=
+  rfl
+
+example : (Edit.of { old := .yes, new := .no } : Edit Choice.Raw).apply .yes = .ok .no :=
+  rfl
+
+example : Edits (Collection Person.Raw) := inferInstance
+example : Edits (Option Delivery.Raw) := inferInstance
+
+end Edits
+
 structure Parameterized (α : Type) where
   value : α
 

@@ -1,5 +1,6 @@
 module
 
+public import Forms.Model.Edits
 public import Forms.Model.Remote
 public import Forms.Model.Report
 public import Mathlib.Data.List.Nodup
@@ -30,6 +31,9 @@ def Reference.wireKey {Key : Type} [ToJson Key] (reference : Reference Key) : Lo
 @[reducible] instance {Key : Type} : FormModel (Reference Key) where
   Raw := Reference Key
   erase := id
+
+@[reducible] instance {Key : Type} [DecidableEq Key] : Edits (Reference Key) :=
+  Edits.replace (Reference Key)
 
 instance {Key : Type} : Validation (Reference Key) where
   validate value := .ok ⟨value, rfl⟩

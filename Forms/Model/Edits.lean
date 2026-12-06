@@ -71,6 +71,9 @@ def replace (α : Type) [DecidableEq α] : Edits α where
 @[reducible] instance : Edits Decimal := replace Decimal
 @[reducible] instance : Edits Std.Time.PlainDate := replace Std.Time.PlainDate
 @[reducible] instance : Edits Uuid := replace Uuid
+@[reducible] instance {α : Type} [DecidableEq α] : Edits (List α) := replace (List α)
+@[reducible] instance {α : Type} {p : α → Prop} [DecidableEq α] : Edits (Subtype p) :=
+  replace (Subtype p)
 
 -- TODO: `clear` and `CollectionStep.delete` carry the whole old value; send a hash on the wire
 inductive OptionStep (α : Type) [Edits α] where
