@@ -1,6 +1,7 @@
 module
 
 public import Forms.Model.Basic
+public import Forms.Model.UriSyntax
 public import Std.Data.HashMap
 public import Mathlib.Data.FinEnum
 
@@ -11,23 +12,49 @@ open Lean
 inductive HttpMethod where
   | get
   | post
-  deriving BEq, Hashable, Repr, ToJson, FromJson
+  deriving DecidableEq, Hashable, Repr, ToJson, FromJson
 
 structure HttpRequest where
   method : HttpMethod
-  url : String
+  url : UriEscapedPath
   body : Option String
   deriving BEq, Hashable, Repr, ToJson, FromJson
 
+/-- Path segments, with `none` for a parameter. -/
+abbrev UriPattern := List (Option UriEscaped)
+
+/-- The segments in the parameters' positions, if `segments` fit the pattern. -/
+def UriPattern.parameters? : UriPattern → List UriEscaped → Option (List UriEscaped)
+  | [], [] => some []
+  | some expected :: pattern, segment :: rest =>
+    if expected = segment then UriPattern.parameters? pattern rest else none
+  | none :: pattern, segment :: rest => (UriPattern.parameters? pattern rest).map (segment :: ·)
+  | [], _ :: _ => none
+  | _ :: _, [] => none
+
+/-- Paths whose segments fit the pattern, with any query. -/
+def UriPattern.matches (pattern : UriPattern) (url : UriEscapedPath) : Bool :=
+  (pattern.parameters? url.segments).isSome
+
+/-- Whether some path fits both patterns. -/
+def UriPattern.overlaps : UriPattern → UriPattern → Bool
+  | [], [] => true
+  | some first :: pattern, some second :: other => first == second && UriPattern.overlaps pattern other
+  | some _ :: pattern, none :: other => UriPattern.overlaps pattern other
+  | none :: pattern, some _ :: other => UriPattern.overlaps pattern other
+  | none :: pattern, none :: other => UriPattern.overlaps pattern other
+  | [], _ :: _ => false
+  | _ :: _, [] => false
+
 inductive RequestScope where
   | request (request : HttpRequest)
-  | endpoint (method : HttpMethod) (url : String)
+  | endpoint (method : HttpMethod) (pattern : UriPattern)
   deriving BEq, Repr
 
 def RequestScope.contains (scope : RequestScope) (request : HttpRequest) : Bool :=
   match scope with
   | .request target => target == request
-  | .endpoint method url => request.method == method && request.url == url
+  | .endpoint method pattern => request.method == method && pattern.matches request.url
 
 structure HttpFetch where
   request : HttpRequest
@@ -75,49 +102,99 @@ def Source.resolve {α : Type} (cache : HttpRequest.Cache) : Source α → Statu
 -- This is needed so that the desired ToJson instance for Unit takes precedence.
 attribute [instance high] instToJsonUnit instFromJsonUnit
 
+/-- `Params` travel in the path and query, `Body` as JSON; `Body` is `none` for calls without one. -/
 structure Api.Signature where
-  Input : Type
+  Params : Type
+  Body : Option Type
   Output : Type
-  [inputToJson : ToJson Input]
-  [inputFromJson : FromJson Input]
   [outputToJson : ToJson Output]
   [outputFromJson : FromJson Output]
 
 attribute [instance]
-  Api.Signature.inputToJson
-  Api.Signature.inputFromJson
   Api.Signature.outputToJson
   Api.Signature.outputFromJson
 
-/-- Calls POST the signature's JSON input to the endpoint's `path` and decode its output. -/
+/-- The body, `Unit` for calls without one. -/
+@[reducible] def Api.Signature.BodyValue (signature : Api.Signature) : Type :=
+  match signature.Body with
+  | none => Unit
+  | some body => body
+
+/-- `Params → Body → result`, without `Body` for calls without one. -/
+@[reducible] def Api.Signature.Function (signature : Api.Signature) (result : Type) : Type :=
+  match signature.Body with
+  | none => signature.Params → result
+  | some body => signature.Params → body → result
+
+def Api.Signature.curry
+  {result : Type}
+  : (signature : Api.Signature) → (signature.Params → signature.BodyValue → result) →
+    signature.Function result
+  | { Body := none, .. }, call => fun params => call params ()
+  | { Body := some _, .. }, call => fun params body => call params body
+
+def Api.Signature.uncurry
+  {result : Type}
+  : (signature : Api.Signature) → signature.Function result →
+    signature.Params → signature.BodyValue → result
+  | { Body := none, .. }, call => fun params () => call params
+  | { Body := some _, .. }, call => fun params body => call params body
+
+/-- Calls send the signature's parameters in the endpoint's path and query, and its body as JSON,
+and decode its output. -/
 class Api (endpoint : Type) [FinEnum endpoint] where
   signature : endpoint → Api.Signature
-  path : endpoint → String
-  distinct : FinEnum.toList endpoint |>.map path |>.Nodup
+  method : endpoint → HttpMethod
+  pattern : endpoint → UriPattern
+  path : (named : endpoint) → (signature named).Params → UriEscapedPath
+  /-- `none` for calls without a body. -/
+  body : (named : endpoint) → (signature named).BodyValue → Option Json
+  /-- Rebuilds the parameters from the path parameters and the query. -/
+  decodeParams : (named : endpoint) → List UriEscaped → List UriQueryParameter →
+    Option (signature named).Params
+  /-- Rebuilds the body; the received body is `none` when the request has none. -/
+  decodeBody : (named : endpoint) → Option Json → Option (signature named).BodyValue
+  path_matches : ∀ named params, (pattern named).matches (path named params)
+  disjoint : (FinEnum.toList endpoint).Pairwise fun first second =>
+    method first != method second || !(pattern first).overlaps (pattern second)
 
-def Api.method : HttpMethod := .post
+/-- The values of every query parameter with the key. -/
+def Api.queryValues (key : UriEscaped) (query : List UriQueryParameter) : List UriEscaped :=
+  query.filterMap fun parameter => if parameter.key = key then some parameter.value else none
 
 structure Api.Call (endpoint : Type) [FinEnum endpoint] [Api endpoint] where
   named : endpoint
-  input : (Api.signature named).Input
+  params : (Api.signature named).Params
+  body : (Api.signature named).BodyValue
 
+def Api.Call.request
+  {endpoint : Type}
+  [FinEnum endpoint]
+  [Api endpoint]
+  (call : Api.Call endpoint)
+  : HttpRequest :=
+  { method := Api.method call.named
+    url := Api.path call.named call.params
+    body := (Api.body call.named call.body).map (·.compress) }
+
+/-- Takes the parameters, then the body unless the call has none. -/
 def Api.request
   {endpoint : Type}
   [FinEnum endpoint]
   [Api endpoint]
   (named : endpoint)
-  (input : (Api.signature named).Input)
-  : HttpRequest :=
-  { method := Api.method, url := Api.path named, body := some (toJson input).compress }
+  : (Api.signature named).Function HttpRequest :=
+  (Api.signature named).curry fun params body => Api.Call.request { named, params, body }
 
+/-- Takes the parameters, then the body unless the call has none. -/
 def Api.source
   {endpoint : Type}
   [FinEnum endpoint]
   [Api endpoint]
   (named : endpoint)
-  (input : (Api.signature named).Input)
-  : Source (Api.signature named).Output :=
-  .fetch (Api.request named input) fromJson?
+  : (Api.signature named).Function (Source (Api.signature named).Output) :=
+  (Api.signature named).curry fun params body =>
+    .fetch (Api.Call.request { named, params, body }) fromJson?
 
 def Api.scope
   {endpoint : Type}
@@ -125,7 +202,7 @@ def Api.scope
   [Api endpoint]
   (named : endpoint)
   : RequestScope :=
-  .endpoint Api.method (Api.path named)
+  .endpoint (Api.method named) (Api.pattern named)
 
 def Api.parse
   {endpoint : Type}
@@ -133,20 +210,25 @@ def Api.parse
   [Api endpoint]
   (request : HttpRequest)
   : Option (Api.Call endpoint) := do
-  guard (request.method == Api.method)
-  let named ← (FinEnum.toList endpoint).find? (Api.path · == request.url)
-  let input ← (Json.parse (request.body.getD "") >>= fromJson?).toOption
-  return ⟨named, input⟩
+  let body ← match request.body with
+    | none => some none
+    | some text => (Json.parse text).toOption.map some
+  (FinEnum.toList endpoint).findSome? fun named => do
+    guard (request.method == Api.method named)
+    let parameters ← (Api.pattern named).parameters? request.url.segments
+    let params ← Api.decodeParams named parameters request.url.query
+    let body ← Api.decodeBody named body
+    return ⟨named, params, body⟩
 
 def Api.serve
   {endpoint : Type}
   [FinEnum endpoint]
   [Api endpoint]
-  (handle : (named : endpoint) → (Api.signature named).Input → Option (Api.signature named).Output)
+  (handle : (named : endpoint) → (Api.signature named).Function (Option (Api.signature named).Output))
   (request : HttpRequest)
   : Option Json := do
   let call ← Api.parse (endpoint := endpoint) request
-  let output ← handle call.named call.input
+  let output ← (Api.signature call.named).uncurry (handle call.named) call.params call.body
   return toJson output
 
 end Forms.Model

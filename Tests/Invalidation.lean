@@ -13,22 +13,22 @@ private def check (name : String) (ok : Bool) : IO Unit := do
   IO.println s!"PASS {name}"
 
 endpoints Endpoint where
-  | search : String → Nat at "/api/counts"
-  | other : Nat at "/api/other"
+  | search : Unit → String → Nat at POST "/api/counts"
+  | other : Nat at POST "/api/other"
 
 instance : DecidableEq (Api.signature Endpoint.search).Output := inferInstanceAs (DecidableEq Nat)
 instance : DecidableEq (Api.signature Endpoint.other).Output := inferInstanceAs (DecidableEq Nat)
 
-private def first := Api.request Endpoint.search "first"
-private def second := Api.request Endpoint.search "second"
+private def first := Api.request Endpoint.search () "first"
+private def second := Api.request Endpoint.search () "second"
 private def other := Api.request Endpoint.other ()
 private def getFirst : HttpRequest := { first with method := .get }
 
 private def form : Component [] Nat :=
   .group "Refresh" [
-    .load (.const (Api.source Endpoint.search "first")) fun _ => .computed "First" "",
+    .load (.const (Api.source Endpoint.search () "first")) fun _ => .computed "First" "",
     .visibleWhen { inputs := inputs[.self], run := (· == 0) } <|
-      .load (.const (Api.source Endpoint.search "second")) fun _ => .computed "Second" "",
+      .load (.const (Api.source Endpoint.search () "second")) fun _ => .computed "Second" "",
     .load (.const (Api.source Endpoint.other ())) fun _ => .computed "Other" "",
     .load (.const (.fetch getFirst (fromJson? (α := Nat)))) fun _ => .computed "GET" "",
     .button "One request" (.invalidate (.const (.request first))),
@@ -95,7 +95,7 @@ private def lookupRefresh : IO Unit := do
     | throw (IO.userError "FAIL missing lookup choice")
   let some refresh := initial.evaluation.view.controls.find? (·.label == "Refresh partners")
     | throw (IO.userError "FAIL missing refresh")
-  let request := Api.request BusinessPartnersEndpoint.search ""
+  let request := Api.request BusinessPartnersEndpoint.search () ""
   let original ← IO.ofExcept
     ((LookupResults.select BusinessPartners.candidates (fun _ => True) 5).mapError toString)
   let found ← execute initial

@@ -9,6 +9,8 @@ public section
 namespace Tests.Outputs
 open Forms.Model Forms.Runtime Forms.ExampleForms.Outputs
 
+private abbrev countPath : UriPath := uriPath!"/count/{Nat}"
+
 private def check (message : String) (ok : Bool) : IO Unit := do
   unless ok do throw (IO.userError s!"FAIL {message}")
   IO.println s!"PASS {message}"
@@ -179,18 +181,18 @@ def run : IO Unit := do
   let remote : Component [] Nat := .observe counter
     (.loadWith {
       inputs := inputs[.ui (Ref.here : InputRef _ Nat)]
-      run := fun count => .fetch { method := .get, url := s!"/count/{count}", body := none } (Lean.fromJson? (α := Nat)) }
+      run := fun count => .fetch { method := .get, url := countPath.render count, body := none } (Lean.fromJson? (α := Nat)) }
       (fun value => .computed "Loaded output" (.const (toString value))))
   let remoteOpened := start (model := Nat) remote 10
   check "ConsumerRequestsReadInitialOutput"
     (remoteOpened.outbox == [.fetch {
-      request := { method := .get, url := "/count/0", body := none }, generation := 0 }])
+      request := { method := .get, url := countPath.render 0, body := none }, generation := 0 }])
   let remoteChanged ← press (model := Nat) remoteOpened "Increment"
   check "ConsumerRequestsReadUpdatedOutput"
     (remoteChanged.outbox == [.fetch {
-      request := { method := .get, url := "/count/1", body := none }, generation := 1 }])
+      request := { method := .get, url := countPath.render 1, body := none }, generation := 1 }])
   let remoteLoaded ← IO.ofExcept (ModelForm.execute (model := Nat) remote remoteChanged
-    (.loaded (← pendingFetch remoteChanged { method := .get, url := "/count/1", body := none })
+    (.loaded (← pendingFetch remoteChanged { method := .get, url := countPath.render 1, body := none })
       (.ok (Lean.toJson (13 : Nat)))))
   check "ObservedConsumersUseNormalLoadLifecycle" (texts remoteLoaded "Loaded output" == ["13"])
 

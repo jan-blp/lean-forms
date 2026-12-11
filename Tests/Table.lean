@@ -90,7 +90,7 @@ def run : IO Unit := do
   check "TableValidatesCells"
     ((ModelForm.snapshot ExpenseReport.form validated).errors.map (·.message) ==
       ["Describe the expense.", "Enter an amount of at least CHF 1."])
-  let request (amount : Nat) : HttpRequest := { method := .post, url := s!"/api/expense/{amount}", body := none }
+  let request (amount : Nat) : HttpRequest := { method := .post, url := uri!"/api/expense/{amount}", body := none }
   let loading : Component [] ExpenseReport.Raw := Component.void <| .table
     path[ExpenseReport.Field.expenses] "Expenses" (.numbered "Expense") "Add expense"
       Expense.initial

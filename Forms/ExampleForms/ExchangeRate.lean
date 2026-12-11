@@ -26,7 +26,7 @@ structure Quote where
   deriving DecidableEq, ToJson, FromJson
 
 endpoints RateEndpoint where
-  | rates : List Quote at "/api/rates"
+  | rates : List Quote at POST "/api/rates"
 
 def form : Component [] Transfer.Raw := named%
   observe% rates := .loadStatus (data := List Quote) (.const (Api.source RateEndpoint.rates ()));
@@ -51,8 +51,8 @@ def quotes : List Quote := [
   { currency := .usd, rate := ⟨92, 2, by decide⟩ },
   { currency := .chf, rate := ⟨107, 2, by decide⟩ }]
 
-def answer : (named : RateEndpoint) → named.signature.Input → Option named.signature.Output
-  | .rates, () => some quotes
+def answer : (named : RateEndpoint) → named.signature.Function (Option named.signature.Output)
+  | .rates => fun () => some quotes
 
 def serve : HttpRequest → Option Json :=
   Api.serve answer

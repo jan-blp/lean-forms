@@ -21,7 +21,7 @@ structure BusinessPartnerData where
   deriving DecidableEq, Repr, ToJson, FromJson
 
 endpoints BusinessPartnersEndpoint where
-  | search : String → LookupResults String BusinessPartnerData at "/api/business-partners"
+  | search : Unit → String → LookupResults String BusinessPartnerData at POST "/api/business-partners"
 
 structure BusinessPartnerSelection where
   partner : Option (Reference String)
@@ -37,7 +37,7 @@ def availability (candidate : LookupCandidate String BusinessPartnerData) : Opti
 def form : Component [] BusinessPartnerSelection.Raw :=
   .group "Business partners" [
     .lookup path[BusinessPartnerSelection.Field.partner] "Business partner"
-      (.const (Api.source BusinessPartnersEndpoint.search)) (.const availability),
+      (.const (Api.source BusinessPartnersEndpoint.search ())) (.const availability),
     .button "Refresh partners" (.invalidate (.const (Api.scope BusinessPartnersEndpoint.search)))]
 
 def initial : BusinessPartnerSelection.Raw := { partner := none }
@@ -70,7 +70,7 @@ instance (text : String) : DecidablePred (mentions text) :=
 
 def serve : HttpRequest → Option Json :=
   Api.serve (endpoint := BusinessPartnersEndpoint) fun
-    | .search, (text : String) => (LookupResults.select candidates (mentions text) 5).toOption
+    | .search => fun () (text : String) => (LookupResults.select candidates (mentions text) 5).toOption
 
 end BusinessPartners
 end Forms.ExampleForms

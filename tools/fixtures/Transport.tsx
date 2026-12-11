@@ -49,8 +49,8 @@ export async function checkTransport() {
     await render(authenticated('first-token'));
     search('cat');
     await choose('Catalonia');
-    check(calls.some(call => call.request.url === '/api/countries' &&
-      call.request.body === '"cat"' && call.token === 'first-token'), 'Lookup bypassed the transport');
+    check(calls.some(call => call.request.url === '/api/countries?text=cat' && call.request.method === 'GET' &&
+      call.request.body === null && call.token === 'first-token'), 'Lookup bypassed the transport');
 
     await render(authenticated('rotated-token'));
     phase = 'rotated lookup';

@@ -65,7 +65,7 @@ private def restrictedForm : Component [] Restricted.Raw :=
   .group "Restricted" [
     .field path[Restricted.Field.locked] "Locked" .checkbox,
     .lookup path[Restricted.Field.partner] "Business partner"
-      (.const (Api.source BusinessPartnersEndpoint.search))
+      (.const (Api.source BusinessPartnersEndpoint.search ()))
       { inputs := inputs[path[Restricted.Field.locked]]
         run := fun locked candidate =>
           if locked then .disabled "Selection is locked."
@@ -94,7 +94,7 @@ def run : IO Unit := do
     ((← partner found).choice.input.options.map (·.disabledReason) ==
       [some "Account is blocked.", none, some "Account is closed.", none,
         some "Account is blocked."])
-  let wire := (snapshot found).toWire "business-partners" "test" "/api/submit"
+  let wire := (snapshot found).toWire "business-partners" "test" uri!"/api/submit"
   check "CandidatePayloadNotSentToReact" (!(toJson wire.view).compress.contains "VAT-200")
   let rejected ← choose found "alpine"
   check "CandidateForgedDisabledChoiceRejected"
@@ -122,7 +122,7 @@ def run : IO Unit := do
   let (opened, _) ← IO.ofExcept (definition.openState (toJson initial) supply)
   let execute state event :=
     IO.ofExcept (ModelForm.execute (model := Restricted) restrictedForm state event)
-  let request := Api.request BusinessPartnersEndpoint.search ""
+  let request := Api.request BusinessPartnersEndpoint.search () ""
   let found ← execute opened (.loaded (← pendingFetch opened request) (.ok (toJson results)))
   let choice := (← Combobox.find (ModelForm.snapshot restrictedForm found).view
     "Business partner").choice

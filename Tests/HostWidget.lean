@@ -68,7 +68,7 @@ def run : IO Unit := do
     (undecodable.value.accent.val == "blue" && (← control undecodable "Accent").errors.length == 1 &&
       !submitted undecodable)
   check "HostWidgetRejectsOtherInput" (send opened "Accent" (.text "green")).toBool.not
-  let wire := (ModelForm.snapshot form opened).toWire "swatches" "test" "/api/submit"
+  let wire := (ModelForm.snapshot form opened).toWire "swatches" "test" uri!"/api/submit"
   check "HostWidgetListedInSnapshot" (wire.hostWidgets == ["swatchPicker"])
   check "HostWidgetOutputProtocolDecodes"
     (match InputProtocol.fromJson (Json.mkObj [("hostWidget", Json.mkObj [("id", "green")])]) with

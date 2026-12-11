@@ -57,7 +57,7 @@ def FormDefinition.ofModel
 
 structure RegisteredForm where
   definition : FormDefinition
-  submitUrl : String
+  submitUrl : Model.UriEscapedPath
 
 structure FormInstance where
   execute : Wire.Event → Except String (FormInstance × Wire.Snapshot)

@@ -80,7 +80,7 @@ def run : IO Unit := do
   check "TablePendingSelectionRejects"
     (rejectedPending.ui.rejection == some "Submission is in progress." &&
       toJson rejectedPending.value == toJson opened.value)
-  let request : HttpRequest := { method := .post, url := "/api/details", body := none }
+  let request : HttpRequest := { method := .post, url := uri!"/api/details", body := none }
   let loading : Component [] ExpenseReport.Raw := .bind RowSelection.none (Component.void <| .zoom?
     (target := {
       inputs := inputs[.ui (Ref.here : Var [⟨.writable, RowSelection⟩] RowSelection)]

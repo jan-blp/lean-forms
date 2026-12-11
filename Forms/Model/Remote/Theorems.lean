@@ -9,10 +9,8 @@ theorem Api.scope_contains_request
   {endpoint : Type}
   [FinEnum endpoint]
   [Api endpoint]
-  (named : endpoint)
-  (input : (Api.signature named).Input)
-  : (Api.scope named).contains (Api.request named input) = true := by
-  simp [Api.scope, Api.request, RequestScope.contains]
-  rfl
+  (call : Api.Call endpoint)
+  : (Api.scope call.named).contains call.request = true := by
+  simp [Api.scope, Api.Call.request, RequestScope.contains, Api.path_matches]
 
 end Forms.Model

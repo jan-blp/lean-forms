@@ -33,6 +33,27 @@ inductive Action.Step (Γ : Context) (α : Type) where
 
 abbrev Action (Γ : Context) (α : Type) := FreeMonoid (Action.Step Γ α)
 
+/-- `Api.Signature.Function` with computed arguments. -/
+@[reducible] def Api.Signature.Computed
+  (signature : Api.Signature)
+  (Γ : Context)
+  (α : Type)
+  (result : Type 1)
+  : Type 1 :=
+  match signature.Body with
+  | none => Computation Γ α signature.Params → result
+  | some body => Computation Γ α signature.Params → Computation Γ α body → result
+
+def Api.Signature.curryComputed
+  {Γ : Context}
+  {α : Type}
+  {result : Type 1}
+  : (signature : Api.Signature) →
+    (Computation Γ α signature.Params → Computation Γ α signature.BodyValue → result) →
+    signature.Computed Γ α result
+  | { Body := none, .. }, call => fun params => call params (.const ())
+  | { Body := some _, .. }, call => fun params body => call params body
+
 namespace Action
 
 instance {Γ : Context} {α : Type} : Append (Action Γ α) where
@@ -183,10 +204,10 @@ def call
   [FinEnum endpoint]
   [Api endpoint]
   (named : endpoint)
-  (input : Computation Γ α (Api.signature named).Input)
-  (andThen : Except String (Api.signature named).Output → Action Γ α)
-  : Action Γ α :=
-  FreeMonoid.of (.call (Api.request named <$> input) Lean.fromJson? andThen)
+  : (Api.signature named).Computed Γ α ((Except String (Api.signature named).Output → Action Γ α) → Action Γ α) :=
+  (Api.signature named).curryComputed fun params body andThen =>
+    let request := fun params body => Api.Call.request { named, params, body }
+    FreeMonoid.of (.call (request <$> params <*> body) Lean.fromJson? andThen)
 
 /-- Focuses `target` after the action runs. -/
 def visit

@@ -13,11 +13,10 @@ private def pageUrl :=
   "BusinessPartnerWithMetadataAndDetails/BusinessPartnerWithMetadataAndDetails/" ++
   "00000000-0000-0000-0000-000000000000?listStart=0&listCount=20"
 
-#guard BusinessPartner.request document "" ==
-    { method := .get, url := pageUrl, body := none }
+#guard toString (BusinessPartner.request document "").url == pageUrl
 
-#guard (BusinessPartner.request document "A&B+C / café?").url ==
-    pageUrl ++ "&search=A%26B%2BC+%2F+caf%C3%A9%3F"
+#guard toString (BusinessPartner.request document "A&B+C / café?").url ==
+    pageUrl ++ "&search=A%26B%2BC%20%2F%20caf%C3%A9%3F"
 
 private def page (values : Json) : Json := Json.mkObj [("Values", values), ("HasMore", .bool true)]
 

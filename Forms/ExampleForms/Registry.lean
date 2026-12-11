@@ -30,86 +30,86 @@ open Forms.Runtime Forms.Model
 
 def paymentMethod : RegisteredForm where
   definition := .ofModel PaymentMethod PaymentMethod.form PaymentMethod.initial
-  submitUrl := "/api/submit"
+  submitUrl := uri!"/api/submit"
 
 def businessPartners : RegisteredForm where
   definition := .ofModel BusinessPartnerSelection BusinessPartners.form BusinessPartners.initial
-  submitUrl := "/api/submit"
+  submitUrl := uri!"/api/submit"
 
 def receipts : RegisteredForm where
   definition := .ofModel Receipts Receipts.form Receipts.initial
-  submitUrl := "/api/submit"
+  submitUrl := uri!"/api/submit"
 
 /-- The first is the default. -/
 def forms : List (String × RegisteredForm) := [
   ("person", {
     definition := .ofModel Person Person.form Person.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("order", {
     definition := .ofModel Order Order.form Order.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("expenses", {
     definition := .ofModel ExpenseReport ExpenseReport.focusForm ExpenseReport.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("projects", {
     definition := .ofModel ProjectPlanner ProjectPlanner.form ProjectPlanner.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("shared-state", {
     definition := .ofModel (Collection Nat) SharedState.form SharedState.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("outputs", {
     definition := .ofModel Nat Outputs.single 10
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("nested-outputs", {
     definition := .ofModel (Collection Nat) Outputs.nested Outputs.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("present-table", {
     definition := .ofModel (Collection String) Presentation.tableSummary Outputs.descriptions
      
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("present-tabs", {
     definition := .ofModel Nat Presentation.sharedTabs 0
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("present-notes", {
     definition := .ofModel (Collection String) Presentation.notes Presentation.initialNotes
      
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("scalars", {
     definition := .ofModel Payment Payment.form Payment.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("navigation", {
     definition := .ofModel Person Navigation.form Navigation.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("selections", {
     definition := .ofModel Preferences Preferences.form Preferences.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("payment-method", paymentMethod),
   ("receipts", receipts),
   ("evidence", {
     definition := .ofModel InvoiceHeader InvoiceHeader.form InvoiceHeader.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("delivery", {
     definition := .ofModel Delivery Delivery.form Delivery.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("business-partners", businessPartners),
   ("private-state", {
     definition := .ofModel PrivateState.Shipment PrivateState.form PrivateState.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("parcel", {
     definition := .ofModel Shipping.Parcel Shipping.form Shipping.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("exchange-rate", {
     definition := .ofModel ExchangeRate.Transfer ExchangeRate.form ExchangeRate.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("fill-from-db", {
     definition := .ofModel FillFromDb.Payee FillFromDb.form FillFromDb.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("swatches", {
     definition := .ofModel Swatches.Theme Swatches.form Swatches.initial
-    submitUrl := "/api/submit" }),
+    submitUrl := uri!"/api/submit" }),
   ("business-partner", {
     definition := .ofModel BusinessPartner BusinessPartner.form BusinessPartner.initial
-    submitUrl := "/api/submit" })]
+    submitUrl := uri!"/api/submit" })]
 
 def api (request : Model.HttpRequest) : Option Lean.Json :=
   (Delivery.serve request).orElse fun () =>

@@ -22,14 +22,14 @@ structure Account where
   deriving ToJson, FromJson
 
 endpoints AccountEndpoint where
-  | account : AccountQuery → Account at "/api/account"
+  | account : Unit → AccountQuery → Account at POST "/api/account"
 
 def form : Component [] Payee.Raw := named%
   state% failure := (none : Option String);
   .group "Payee" [
     .field path[Payee.Field.partner] "Partner" .text,
     .button "Fill from DB" <|
-      .call AccountEndpoint.account
+      .call AccountEndpoint.account (.const ())
         { inputs := inputs[path[Payee.Field.partner]], run := fun partner => ({ partner } : AccountQuery) }
         fun result => match result with
           | .ok account =>
@@ -46,8 +46,8 @@ def account : String → Option Account
   | "globex" => some { iban := "DE89 3704 0044 0532 0130 00" }
   | _ => none
 
-def answer : (named : AccountEndpoint) → named.signature.Input → Option named.signature.Output
-  | .account, query => account query.partner
+def answer : (named : AccountEndpoint) → named.signature.Function (Option named.signature.Output)
+  | .account => fun () query => account query.partner
 
 def serve : HttpRequest → Option Json :=
   Api.serve answer
