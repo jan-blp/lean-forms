@@ -25,6 +25,8 @@ jobs:
       - run: npm ci
 
       - uses: leanprover/lean-action@v1
+        with:
+          use-mathlib-cache: "false"
 
       - name: Check generated files
         run: git diff --exit-code -- packages/react/src/protocol web/generated
